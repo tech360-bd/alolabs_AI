@@ -133,8 +133,8 @@ export const POST = secureRoute(
   {
     resource: 'my.resources',
     action: 'create',
-    requireTenant: true,
-    bodySchema,
+    tenant: 'required',
+    body: bodySchema,
   },
   async ({ companyId, body }) => {
     return NextResponse.json({ data: { companyId, name: body.name } }, { status: 201 });

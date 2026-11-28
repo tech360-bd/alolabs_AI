@@ -22,25 +22,16 @@ export async function GET() {
   try {
     const router = getRouter();
     const health = await router.getHealthStatus();
-    const providers = Array.from(health.entries()).map(([name, h]) => ({
-      provider: name,
-      healthy: h.isHealthy,
-      circuitOpen: h.circuitOpen,
-    }));
-    const anyHealthy = providers.some((p) => p.healthy);
-    checks.modelRouter = {
-      status: anyHealthy ? 'ok' : 'degraded',
-      detail: anyHealthy
-        ? `${providers.filter((p) => p.healthy).length}/${providers.length} providers healthy`
-        : 'Configuration required: no AI provider is configured or reachable',
-    };
+    const providerHealth = Array.from(health.values());
+    const anyHealthy = providerHealth.some((provider) => provider.isHealthy);
+    checks.modelRouter = { status: anyHealthy ? 'ok' : 'degraded' };
   } catch {
     checks.modelRouter = { status: 'degraded', detail: 'AI provider status unavailable' };
   }
 
   try {
-    const stats = await getQueueStats(RUN_QUEUE);
-    checks.queue = { status: 'ok', detail: `${stats.pending} pending, ${stats.processing} processing` };
+    await getQueueStats(RUN_QUEUE);
+    checks.queue = { status: 'ok' };
   } catch {
     checks.queue = { status: 'error', detail: 'Queue unavailable' };
   }
