@@ -5853,3 +5853,25 @@ model IntegrationHealth {
   @@index([targetType, targetId])
   @@index([companyId, checkedAt])
 }
+
+model SuperAdminServiceEntry {
+  id            String    @id @default(cuid())
+  slug          String    @unique
+  displayName   String
+  category      String
+  kind          String    @default("self-hosted-stack")
+  baseUrl       String?   @db.LongText
+  licenseSpdx   String?
+  licenseClass  String
+  strategy      String
+  status        String    @default("pending") // pending, active, disabled
+  credentialRef String?   @db.LongText
+  notes         String?   @db.LongText
+  metadataJson  String?   @db.LongText
+  upstreamRepo  String?   @db.LongText
+  createdBy     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([category, status])
+}

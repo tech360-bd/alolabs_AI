@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/api-auth';
-import { isSuperAdminRole, addServiceEntry, listServiceEntries } from '@/lib/super-admin/service-registry';
+import {
+  isSuperAdminRole,
+  addServiceEntry,
+  listServiceEntries,
+  type ServiceEntryInput,
+} from '@/lib/super-admin/service-registry';
 
 /**
  * Super-Admin "Add Anything" service registry — collection endpoint.
@@ -42,7 +47,7 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Request body must be JSON' }, { status: 400 });
     }
-    const result = await addServiceEntry(body as Record<string, never>, {
+    const result = await addServiceEntry(body as ServiceEntryInput, {
       userId: user.userId,
       role: user.role,
     });
