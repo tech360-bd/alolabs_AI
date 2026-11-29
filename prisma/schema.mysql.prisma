@@ -852,6 +852,8 @@ model Company {
   customRoles           CompanyRole[]
   aiEmployeeIdentities  AIEmployeeIdentity[]
   clientAccount         ClientAccount?
+  industryProfile       IndustryProfile?
+  industryRecommendations IndustryRecommendation[]
   @@index([accountType])
 }
 
@@ -4664,6 +4666,62 @@ model ClientAccount {
   notifications ClientNotification[]
 
   @@index([status])
+}
+
+model IndustryTemplate {
+  id          String   @id @default(cuid())
+  slug        String
+  version     Int      @default(1)
+  name        String
+  segment     String   @default("")
+  summary     String   @default("") @db.LongText
+  configJson  String   @default("{}") @db.LongText
+  status      String   @default("draft") // draft, published, archived
+  publishedAt DateTime?
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  recommendations IndustryRecommendation[]
+
+  @@unique([slug, version])
+  @@index([status, segment])
+}
+
+model IndustryProfile {
+  id            String   @id @default(cuid())
+  companyId     String   @unique
+  industrySlug  String
+  businessStage String   @default("established")
+  goalsJson     String   @default("[]") @db.LongText
+  servicesJson  String   @default("[]") @db.LongText
+  challengesJson String  @default("[]") @db.LongText
+  updatedAt     DateTime @updatedAt
+  createdAt     DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([industrySlug])
+}
+
+model IndustryRecommendation {
+  id              String   @id @default(cuid())
+  companyId       String
+  templateId      String
+  templateVersion Int
+  score           Int
+  rationaleJson   String   @default("[]") @db.LongText
+  servicesJson    String   @default("[]") @db.LongText
+  sourceProfileJson String  @default("{}") @db.LongText
+  status          String   @default("suggested") // suggested, accepted, dismissed
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  template IndustryTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, status, createdAt])
+  @@index([templateId, templateVersion])
 }
 
 model ServiceOffering {

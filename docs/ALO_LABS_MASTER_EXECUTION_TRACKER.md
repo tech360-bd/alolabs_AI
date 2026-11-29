@@ -20,11 +20,12 @@ A `PASS` applies only to the row's bounded scope. It does not certify the whole 
 
 | Work item | Status | Evidence / limitation |
 |---|---|---|
-| Verify repository and branch | PASS | Remote is `tech360-bd/alolabs_AI`; current branch is the existing active branch above. Fetched the existing PR branch and fast-forwarded the local branch to `fa17059`; the prior working-tree changes were byte-for-byte identical to that existing commit and were preserved in a safety stash. No branch was created and `main` was not changed. |
-| Prior PR #98 security work | PARTIAL | Tenant-scoped Agent Intelligence and public health minimization are committed in PR #98. Its latest GitHub CI/typecheck/test/lint/build, isolated browser login/MFA, CodeQL, dependency review/audit, and secret-scan checks passed. PR remains open, without approval or merge. |
+| Verify repository and branch | PASS | On 2026-11-28, fetched `origin`; existing branch `arena/47dca5df-alolabs-ai` was clean at `6469428dc981a1d6551d9915602e7defb570c97c` before this implementation. Work remains on this branch; `main` remains unchanged. |
+| Prior PR #98 security work | PARTIAL | PR #98 remains open. Latest review query reports an individual APPROVED review, while aggregate `reviewDecision` is blank. All listed CI, isolated Chromium, CodeQL, dependency, and secret-scan checks passed on prior head `6469428` only. Branch-protection API returned HTTP 403 (`Resource not accessible by integration`), so required approval policy was not independently verified. No merge or deploy occurred. |
 | Service catalog expansion | PARTIAL | Extended the idempotent client catalog from 6 to 25 quote/request service families; added a Super Admin-only create endpoint; supports quote, fixed, starting-at, subscription, hourly, retainer and usage-based price representations with validation; narrowed seed-race handling so non-duplicate database errors surface. Unit tests pass. CI run `46255152033` caught an assertion that incorrectly expected a public offer slug not to appear; corrected it to check that the internal fulfilment marker stays hidden. The corrected full CI and real-database integration suite passed on `290bf93` in push run `46255517679` and PR run `46255521939` (the isolated reliability job passed on rerun). No production schema change was made. |
-| Local targeted validation | PASS | `npx vitest run __tests__/unit/client-service-catalogue.test.ts`: 5 passed. ESLint on changed source/test files passed. `npm run verify:security`: 566/566 route files classified; `node scripts/validate-route-auth.mjs`: 890 non-public handlers checked; migrations: 19 forward / 16 rollback paired, no destructive forward DDL. `git diff --check` passed. |
-| Full local test/build baseline | BLOCKED | Installed npm dependencies with scripts disabled. Prisma Client is absent; `npm run db:generate` could not reach `binaries.prisma.sh`. Consequently the real-DB portal integration test cannot initialize and local `npm run typecheck` reports cascading generated-client/type errors (plus other repository errors). This is an environment limitation, not a green build. GitHub CI must validate the new changes. |
+| Industry templates and recommendations (current slice) | PARTIAL | Added additive versioned `IndustryTemplate`, tenant `IndustryProfile`, and tenant-scoped recommendation records to both Prisma schemas plus paired MySQL migration/rollback. Defined 40 catalog entries with onboarding questions, suggested service families, workflow outlines and KPIs; idempotent first-use persistence, Super Admin/platform Super Admin draft/version/publish endpoints, authenticated portal catalog/profile/recommendation/accept-dismiss APIs, explainable deterministic ranking, recommendation snapshots and audit events. Four focused unit tests pass. No browser onboarding UI, generated Prisma client/database-backed route test, or production activation yet. |
+| Local targeted validation | PASS | Industry recommendation tests: 4 passed. ESLint on new source and tests passed. `npm run verify:security`: 571 API route files classified; route auth check reviewed 897 non-public handlers, all passed; migrations: 20 forward / 17 paired rollback, no destructive forward DDL; Prisma delegate check passed (246 referenced delegates); `git diff --check` passed. |
+| Full local test/build baseline | BLOCKED | Full `npm test -- --reporter=dot` did not finish within 180 seconds; it was terminated before a final suite summary, so it is not a pass or a confirmed test failure. Prisma schema validation/generation could not run because the Prisma engine download from `binaries.prisma.sh` failed TLS. Generated client/database-backed tests, typecheck and build remain unverified locally; GitHub CI must validate the new commit. |
 
 ## Product scope register
 
@@ -66,7 +67,7 @@ The 25-record catalogue is a request/quotation entry point, **not** evidence tha
 
 | Area | Status | Next evidence required |
 |---|---|---|
-| 40 initial industry templates and recommendation engine | NOT IMPLEMENTED | Build a persistent, extensible industry/template registry and an explainable recommendation path; exercise recommendations against test businesses. No verified set of 40 templates or dynamic authoring API has been established in this iteration. |
+| 40 initial industry templates and recommendation engine | PARTIAL | 40 data-backed template definitions, persistence bootstrap, editable draft/new-version workflow, publish lifecycle, tenant-scoped business profiles, explainable recommendations and accept/dismiss decisions are implemented. Unit checks verify 40 unique usable definitions and ranking behavior. Still needs generated-client/schema validation, DB-backed route and cross-tenant tests, browser onboarding, fuller industry-specific workflow/KPI evidence, and release verification; template records are seeded on first authenticated read/recommendation request. |
 | 35 Super Admin sections | PARTIAL | Existing Super Admin exists, but the requested 35-section operational acceptance has not been exhaustively mapped or demonstrated. Trace each section to permission-checked APIs and real persisted workflows. |
 | Existing 241+ provider catalog | PARTIAL | Existing provider ecosystems are present in source/docs, but current authoritative provider count, record preservation and per-provider operational status were not measured in this iteration. Never equate a catalog record with an authenticated/tested integration. |
 | Capability registry / native-first operation | PARTIAL | Existing AI Gateway, providers, tools and capabilities are present; complete capability-level state, license, permissions, health and real execution evidence remain unverified. |
@@ -86,8 +87,8 @@ The 25-record catalogue is a request/quotation entry point, **not** evidence tha
 | # | Demonstration | Status |
 |---:|---|---|
 | 1 | Business registration | PARTIAL |
-| 2 | Industry selection | NOT IMPLEMENTED |
-| 3 | Evidence-based service recommendations | NOT IMPLEMENTED |
+| 2 | Industry selection | PARTIAL — authenticated client-safe industry-list API and persisted tenant industry profile; browser onboarding and acceptance still missing |
+| 3 | Evidence-based service recommendations | PARTIAL — database-persisted ranked recommendations with rationale and client decisions; DB-backed/browser end-to-end proof still missing |
 | 4 | Customer quotation request | PARTIAL |
 | 5 | Persisted CRM lead creation | PARTIAL |
 | 6 | Super Admin lead management | PARTIAL |
@@ -125,7 +126,7 @@ Existing integration tests cover some portal, client isolation and project-reque
 
 ## External blockers and safe-release constraints
 
-- PR #98 needs the required human review and approval before merge; it is currently open and not approved. Do not merge or deploy a feature branch.
+- PR #98 is open; the latest individual review is APPROVED, but aggregate review decision is blank. The branch-protection API returned HTTP 403, so required review count and other protection requirements remain unverified. Do not merge until the required protection/authorization is independently confirmed. Do not merge or deploy a feature branch.
 - `PRODUCTION_HOST_FINGERPRINT` is missing. Obtain the fingerprint from the trusted production provider/console and independently verify it; do not trust a fingerprint collected from an arbitrary network connection.
 - Production credentials, environment configuration and provider permissions are not available here. Do not print or request secret values in chat.
 - A verified production backup and restore test are absent. Do not run production migrations, deploy, restart services, or modify production data without explicit authorization.
