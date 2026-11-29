@@ -67,7 +67,7 @@ The 25-record catalogue is a request/quotation entry point, **not** evidence tha
 
 | Area | Status | Next evidence required |
 |---|---|---|
-| 40 initial industry templates and recommendation engine | PARTIAL | 40 data-backed template definitions, persistence bootstrap, editable draft/new-version workflow, publish lifecycle, tenant-scoped business profiles, explainable recommendations and accept/dismiss decisions are implemented. Unit checks verify 40 unique usable definitions and ranking behavior. Still needs dedicated DB-backed route and cross-tenant tests, real-browser onboarding end-to-end acceptance, fuller industry-specific workflow/KPI evidence, and release verification; generated Prisma clients and both schemas were exercised by CI. Template records are seeded on first authenticated read/recommendation request. |
+| 40 initial industry templates and recommendation engine | PARTIAL | 40 data-backed template definitions, persistence bootstrap, editable draft/new-version workflow, publish lifecycle, tenant-scoped business profiles, explainable recommendations and accept/dismiss decisions are implemented. Unit checks verify 40 unique usable definitions and ranking behavior. Local real-database route integration coverage now passes for 40 unique published templates, client-only catalog access, profile/recommendation persistence, rationale and template-version linkage, tenant isolation/forged-company headers, foreign decision denial, accept/dismiss/supersede behavior, malformed-input no-write behavior, and Super Admin draft validation/publishing with immutable prior-version references. Validation: focused suite 3 files / 36 tests passed and test typecheck passed on this branch. Still needs real-browser onboarding end-to-end acceptance, fuller industry-specific workflow/KPI evidence, MySQL/live release verification. Template records are seeded on first authenticated read/recommendation request. |
 | 35 Super Admin sections | PARTIAL | Existing Super Admin exists, but the requested 35-section operational acceptance has not been exhaustively mapped or demonstrated. Trace each section to permission-checked APIs and real persisted workflows. |
 | Existing 241+ provider catalog | PARTIAL | Existing provider ecosystems are present in source/docs, but current authoritative provider count, record preservation and per-provider operational status were not measured in this iteration. Never equate a catalog record with an authenticated/tested integration. |
 | Capability registry / native-first operation | PARTIAL | Existing AI Gateway, providers, tools and capabilities are present; complete capability-level state, license, permissions, health and real execution evidence remain unverified. |
@@ -87,8 +87,8 @@ The 25-record catalogue is a request/quotation entry point, **not** evidence tha
 | # | Demonstration | Status |
 |---:|---|---|
 | 1 | Business registration | PARTIAL |
-| 2 | Industry selection | PARTIAL — client-safe API, persisted profile and portal onboarding form are implemented; real-browser/database end-to-end acceptance remains missing |
-| 3 | Evidence-based service recommendations | PARTIAL — tenant-persisted ranked recommendations with rationale, suggested services and client decisions; DB-backed/cross-tenant/browser end-to-end proof remains missing |
+| 2 | Industry selection | PARTIAL — client-safe API and persisted profile pass real-database integration coverage; portal onboarding form is implemented; real-browser end-to-end acceptance remains missing |
+| 3 | Evidence-based service recommendations | PARTIAL — tenant-persisted ranked recommendations, rationale, template-version linkage, cross-tenant denial and client decisions pass local real-database route integration tests; real-browser end-to-end proof remains missing |
 | 4 | Customer quotation request | PARTIAL |
 | 5 | Persisted CRM lead creation | PARTIAL |
 | 6 | Super Admin lead management | PARTIAL |
@@ -107,7 +107,7 @@ The 25-record catalogue is a request/quotation entry point, **not** evidence tha
 | 19 | Existing provider catalog preserved and operational | PARTIAL |
 | 20 | Existing project functionality remains operational | PARTIAL |
 
-Existing integration tests cover some portal, client isolation and project-request paths, but they were not executed locally in this iteration. They are not yet equivalent to passing the requested 20 demonstrations.
+Local focused verification on this branch: `npm test -- --run __tests__/integration/client-portal-separation.test.ts __tests__/unit/industry-recommendations.test.ts __tests__/components/portal/industry-page.test.tsx --reporter=dot` passed 3 files / 36 tests, including the DB-backed industry/tenant tests; `npm run typecheck:tests`, ESLint on the modified integration test, `npm run verify:migrations` (20 forward / 17 paired rollback scripts, no destructive forward DDL), `npm run verify:mysql` (287/287 models; zero parity/index/relation collisions), `npm run check:prisma-delegates` (246 referenced delegates), and `git diff --check` passed. The full local Vitest run completed but did not pass: 272/276 files and 2,971/2,995 tests passed; failures include 8 backup/restore and SQLite foreign-key tests that require the absent `better-sqlite3` native binding. Rebuilding that addon was blocked because Node headers could not be fetched from nodejs.org in this sandbox. The integration-helper regression file passed when rerun in isolation. CI evidence on the preceding branch head is recorded above, but is not a CI result for these new changes. Focused suites cover selected portal boundaries and request paths, not all requested 20 demonstrations or five end-to-end workflows.
 
 ## Completion gates
 

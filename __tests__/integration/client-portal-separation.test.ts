@@ -436,3 +436,138 @@ describe('registration and role changes cannot cross the boundary', () => {
     expect(await verifySessionToken(token, { audience: 'client' })).toBeNull();
   });
 });
+
+describe('industry selection and saved recommendations', () => {
+  const profileA = {
+    industrySlug: 'healthcare', businessStage: 'growing',
+    goals: ['Increase patient appointment bookings'], currentServices: ['website-design-development'],
+    challenges: ['healthcare compliance and local visibility'],
+  };
+  const profileB = {
+    industrySlug: 'retail', businessStage: 'established',
+    goals: ['Improve ecommerce conversion and customer retention'], currentServices: ['ecommerce-growth'],
+    challenges: ['retail loyalty and repeat purchase'],
+  };
+  let recommendationA = '';
+
+  it('lists forty published templates to a client but refuses staff and anonymous sessions', async () => {
+    const { GET } = await route('portal/industry/templates');
+    const visible = await call(GET, req('GET', '/api/portal/industry/templates', tokens.clientA));
+    expect(visible.status, visible.text).toBe(200);
+    expect(visible.json.templates).toHaveLength(40);
+    expect(new Set(visible.json.templates.map((template: { slug: string }) => template.slug)).size).toBe(40);
+    expect(visible.text).not.toContain('companyId');
+    expect((await call(GET, req('GET', '/api/portal/industry/templates', tokens.staff))).status).toBe(401);
+    expect((await call(GET, req('GET', '/api/portal/industry/templates', ''))).status).toBe(401);
+  });
+
+  it('persists client A profile and explainable template-version recommendations in the real database', async () => {
+    const { POST, GET } = await route('portal/industry/recommendations');
+    const generated = await call(POST, req('POST', '/api/portal/industry/recommendations', tokens.clientA, profileA));
+    expect(generated.status, generated.text).toBe(200);
+    expect(generated.json.profile).toMatchObject(profileA);
+    expect(generated.json.recommendations).toHaveLength(5);
+    expect(generated.json.recommendations[0]).toMatchObject({ slug: 'healthcare', templateVersion: 1, score: expect.any(Number) });
+    expect(generated.json.recommendations[0].rationale.join(' ')).toMatch(/selected industry/i);
+    expect(generated.text).not.toContain('companyId');
+
+    const profile = await real.db.industryProfile.findUnique({ where: { companyId: ids.companyA } });
+    expect(profile?.industrySlug).toBe('healthcare');
+    expect(JSON.parse(profile!.goalsJson)).toEqual(profileA.goals);
+    const rows = await real.db.industryRecommendation.findMany({ where: { companyId: ids.companyA }, include: { template: true } });
+    expect(rows).toHaveLength(5);
+    expect(rows.every((row) => row.companyId === ids.companyA && row.templateVersion === row.template.version)).toBe(true);
+    expect(rows.every((row) => JSON.parse(row.rationaleJson).length > 0 && JSON.parse(row.sourceProfileJson).industrySlug === 'healthcare')).toBe(true);
+    recommendationA = generated.json.recommendations[0].id;
+
+    const reloaded = await call(GET, req('GET', '/api/portal/industry/recommendations', tokens.clientA));
+    expect(reloaded.status).toBe(200);
+    expect(reloaded.json.profile).toMatchObject({ industrySlug: 'healthcare', goals: profileA.goals });
+    expect(reloaded.json.recommendations).toHaveLength(5);
+  });
+
+  it('persists tenant B independently and blocks cross-tenant recommendation reads and decisions', async () => {
+    const { POST, GET } = await route('portal/industry/recommendations');
+    const tamperingBefore = await violations('tenant_tampering_denied');
+    const generatedB = await call(POST, req('POST', '/api/portal/industry/recommendations', tokens.clientB, profileB));
+    expect(generatedB.status, generatedB.text).toBe(200);
+    expect(generatedB.json.recommendations[0].slug).toBe('retail');
+    expect((await real.db.industryProfile.findUnique({ where: { companyId: ids.companyB } }))?.industrySlug).toBe('retail');
+
+    const before = await real.db.industryRecommendation.findUnique({ where: { id: recommendationA } });
+    const foreignDecision = await call((await route('portal/industry/recommendations/[id]')).PATCH,
+      req('PATCH', `/api/portal/industry/recommendations/${recommendationA}`, tokens.clientB, { status: 'accepted' }), { id: recommendationA });
+    expect(foreignDecision.status).toBe(404);
+    expect((await real.db.industryRecommendation.findUnique({ where: { id: recommendationA } }))?.status).toBe(before?.status);
+
+    const listB = await call(GET, req('GET', `/api/portal/industry/recommendations?companyId=${ids.companyA}`, tokens.clientB, undefined, { 'x-company-id': ids.companyA }));
+    expect(listB.status).toBe(200);
+    expect(listB.json.profile.industrySlug).toBe('retail');
+    expect(listB.json.recommendations.every((row: { id: string }) => generatedB.json.recommendations.some((item: { id: string }) => item.id === row.id))).toBe(true);
+    expect(listB.text).not.toContain(recommendationA);
+    expect(await violations('tenant_tampering_denied')).toBeGreaterThan(tamperingBefore);
+  });
+
+  it('records accepted/dismissed decisions and supersedes only prior suggestions', async () => {
+    const patch = (await route('portal/industry/recommendations/[id]')).PATCH;
+    const accepted = await call(patch, req('PATCH', `/api/portal/industry/recommendations/${recommendationA}`, tokens.clientA, { status: 'accepted' }), { id: recommendationA });
+    expect(accepted.status, accepted.text).toBe(200);
+    expect(accepted.json.recommendation.status).toBe('accepted');
+
+    const { POST, GET } = await route('portal/industry/recommendations');
+    const regenerated = await call(POST, req('POST', '/api/portal/industry/recommendations', tokens.clientA, { ...profileA, goals: ['Reduce patient onboarding delays'] }));
+    expect(regenerated.status).toBe(200);
+    expect((await real.db.industryRecommendation.findUnique({ where: { id: recommendationA } }))?.status).toBe('accepted');
+    const saved = await call(GET, req('GET', '/api/portal/industry/recommendations', tokens.clientA));
+    expect(saved.json.recommendations.some((row: { status: string }) => row.status === 'superseded')).toBe(true);
+    expect(saved.json.recommendations.filter((row: { status: string }) => row.status === 'suggested')).toHaveLength(5);
+
+    const dismissId = regenerated.json.recommendations[0].id;
+    const dismissed = await call(patch, req('PATCH', `/api/portal/industry/recommendations/${dismissId}`, tokens.clientA, { status: 'dismissed' }), { id: dismissId });
+    expect(dismissed.status).toBe(200);
+    expect(dismissed.json.recommendation.status).toBe('dismissed');
+  });
+
+  it('rejects malformed profile inputs without writing profile or recommendation rows', async () => {
+    const { POST } = await route('portal/industry/recommendations');
+    const beforeProfile = await real.db.industryProfile.count({ where: { companyId: ids.companyB } });
+    const beforeRows = await real.db.industryRecommendation.count({ where: { companyId: ids.companyB } });
+    const invalid = await call(POST, req('POST', '/api/portal/industry/recommendations', tokens.clientB, { ...profileB, unexpected: 'ignore-me' }));
+    expect(invalid.status).toBe(400);
+    const unavailable = await call(POST, req('POST', '/api/portal/industry/recommendations', tokens.clientB, { ...profileB, industrySlug: 'not-a-real-industry' }));
+    expect(unavailable.status).toBe(400);
+    expect(await real.db.industryProfile.count({ where: { companyId: ids.companyB } })).toBe(beforeProfile);
+    expect(await real.db.industryRecommendation.count({ where: { companyId: ids.companyB } })).toBe(beforeRows);
+  });
+
+  it('restricts version authoring to Super Admin and only publishes validated immutable versions', async () => {
+    const path = 'internal/industry-templates';
+    const create = (await route(path)).POST;
+    const config = {
+      keywords: ['healthcare', 'patient'],
+      suggestedServices: ['website-design-development', 'local-business-marketing'],
+      onboardingQuestions: ['What patient segment do you serve?'],
+      workflow: ['Review the patient journey', 'Approve accessible content'],
+      kpis: ['appointments'],
+    };
+    const payload = { slug: 'healthcare', name: 'Healthcare Playbook v2', segment: 'health-wellness', summary: 'Reviewed healthcare playbook version two.', config };
+    expect((await call(create, req('POST', '/api/internal/industry-templates', tokens.staff, payload))).status).toBe(403);
+    const draft = await call(create, req('POST', '/api/internal/industry-templates', tokens.superAdmin, payload));
+    expect(draft.status, draft.text).toBe(200);
+    expect(draft.json.template).toMatchObject({ slug: 'healthcare', version: 2, status: 'draft' });
+
+    const { PATCH } = await route('internal/industry-templates/[id]');
+    const invalidEdit = await call(PATCH, req('PATCH', `/api/internal/industry-templates/${draft.json.template.id}`, tokens.superAdmin, { config: { ...config, suggestedServices: ['fake-service'] } }), { id: draft.json.template.id });
+    expect(invalidEdit.status).toBe(400);
+    const published = await call(PATCH, req('PATCH', `/api/internal/industry-templates/${draft.json.template.id}`, tokens.superAdmin, { status: 'published' }), { id: draft.json.template.id });
+    expect(published.status, published.text).toBe(200);
+    expect(published.json.template).toMatchObject({ version: 2, status: 'published' });
+    expect((await real.db.industryTemplate.findUnique({ where: { slug_version: { slug: 'healthcare', version: 1 } } }))?.status).toBe('archived');
+
+    const clientCatalog = await call((await route('portal/industry/templates')).GET, req('GET', '/api/portal/industry/templates', tokens.clientA));
+    expect(clientCatalog.json.templates.find((template: { slug: string }) => template.slug === 'healthcare')).toMatchObject({ version: 2, name: 'Healthcare Playbook v2' });
+    const olderRecommendation = await real.db.industryRecommendation.findFirst({ where: { companyId: ids.companyA, templateVersion: 1 } });
+    expect(olderRecommendation).not.toBeNull();
+    expect((await real.db.industryTemplate.findUnique({ where: { id: olderRecommendation!.templateId } }))?.version).toBe(1);
+  });
+});
