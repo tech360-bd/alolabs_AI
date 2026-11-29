@@ -85,7 +85,10 @@ test('real client signup completes industry onboarding, saves recommendations an
   await page.locator('#reg-confirm').fill(pass);
   await page.getByRole('button',{name:'Create account',exact:true}).click();
   await page.waitForURL('**/portal');
-  assert.equal((await ctx.request.get('/api/portal/industry/templates')).status(),200);
+  const token=await page.evaluate(()=>localStorage.getItem('alo_token'));
+  assert.ok(token,'registration persisted the client session for portal API requests');
+  const headers={authorization:`Bearer ${token}`};
+  assert.equal((await ctx.request.get('/api/portal/industry/templates',{headers})).status(),200);
 
   await page.goto('/portal/industry');
   await page.getByLabel('Industry').selectOption('healthcare');
