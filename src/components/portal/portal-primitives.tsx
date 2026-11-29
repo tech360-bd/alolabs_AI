@@ -177,6 +177,7 @@ export function usePortalData<T>(path: string | null) {
 const PORTAL_NAV: { href: string; label: string }[] = [
   { href: '/portal', label: 'Dashboard' },
   { href: '/portal/services', label: 'Services' },
+  { href: '/portal/industry', label: 'Growth fit' },
   { href: '/portal/projects', label: 'Projects' },
   { href: '/portal/deliverables', label: 'Deliverables' },
   { href: '/portal/billing', label: 'Billing' },
