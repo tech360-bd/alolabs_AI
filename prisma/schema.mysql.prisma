@@ -4674,11 +4674,11 @@ model IndustryTemplate {
   version     Int      @default(1)
   name        String
   segment     String   @default("")
-  summary     String   @default("") @db.LongText
-  configJson  String   @default("{}") @db.LongText
+  summary     String @db.LongText   @default("")
+  configJson  String @db.LongText   @default("{}")
   status      String   @default("draft") // draft, published, archived
   publishedAt DateTime?
-  createdBy   String?
+  createdBy   String? @db.LongText
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -4692,10 +4692,10 @@ model IndustryProfile {
   id            String   @id @default(cuid())
   companyId     String   @unique
   industrySlug  String
-  businessStage String   @default("established")
-  goalsJson     String   @default("[]") @db.LongText
-  servicesJson  String   @default("[]") @db.LongText
-  challengesJson String  @default("[]") @db.LongText
+  businessStage String @db.LongText   @default("established")
+  goalsJson     String @db.LongText   @default("[]")
+  servicesJson  String @db.LongText   @default("[]")
+  challengesJson String @db.LongText  @default("[]")
   updatedAt     DateTime @updatedAt
   createdAt     DateTime @default(now())
 
@@ -4710,9 +4710,9 @@ model IndustryRecommendation {
   templateId      String
   templateVersion Int
   score           Int
-  rationaleJson   String   @default("[]") @db.LongText
-  servicesJson    String   @default("[]") @db.LongText
-  sourceProfileJson String  @default("{}") @db.LongText
+  rationaleJson   String @db.LongText   @default("[]")
+  servicesJson    String @db.LongText   @default("[]")
+  sourceProfileJson String @db.LongText  @default("{}")
   status          String   @default("suggested") // suggested, accepted, dismissed
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
