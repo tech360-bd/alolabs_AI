@@ -114,3 +114,21 @@
 - Docs: audit doc gains a Round-3 license-evidence table (Rocket.Chat MIT
   verified from the upstream LICENSE text; Jitsi Apache-2.0; Postmill AGPL);
   integration guide gains enablement commands + Rocket.Chat↔Jitsi wiring.
+
+### 2026-11-29 — EricTechPro/jarvis added to the Super Admin dashboard
+- Confirmed the requested link (`https://github.com/EricTechPro/jarvis.git`,
+  AGPL-3.0, 151 stars, Tauri desktop computer-use assistant) was **not**
+  previously present in the super admin dashboard link-coverage registry
+  (0 code-search hits; registry held only the topic-jarvis-ai, jarvis.cx and
+  jarvis.institute rows) — then added it.
+- `src/lib/link-coverage/registry.ts`: new row `erictechpro-jarvis`,
+  verdict `reference` (AGPL-3.0 upstream = reference-only per license policy;
+  capability maps to the existing first-party agent runtime / Command Agent
+  tool loop / Command Router), evidence paths verified against the working
+  tree, upstreamMeta checked 2026-11-29.
+- `__tests__/lib/link-coverage.test.ts`: `EXPECTED_LINKS` locked to include
+  `github.com/EricTechPro/jarvis` (count, dedupe and membership assertions).
+- `REQUESTED_LINKS_AUDIT_2026-11-29.md`: before-state confirmation evidence,
+  upstream license audit, verdict reasoning and DoD honesty statement.
+- topics/jarvis-ai and Alishahryar1/free-claude-code re-confirmed as already
+  registered (2026-11-28 sweep); no rework. No runtime or compose changes.
