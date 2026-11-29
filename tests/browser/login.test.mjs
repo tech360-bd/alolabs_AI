@@ -35,7 +35,7 @@ before(async () => {
   for(let i=0;i<120;i++) {assert.equal(app.exitCode,null,'isolated dev server exited');try {if((await fetch(origin+'/login')).ok)return;} catch {} await new Promise(r=>setTimeout(r,500));}
   throw Error('isolated login page did not start');
 });
-after(async()=>{if(app?.pid){try{process.kill(-app.pid,'SIGTERM');}catch{}} await browser?.close();db?.close();if(temp)rmSync(temp,{recursive:true,force:true});});
+after(async()=>{if(app?.pid){try{process.kill(-app.pid,'SIGTERM');}catch{}} await browser?.close();db?.close();if(temp)rmSync(temp,{recursive:true,force:true,maxRetries:10,retryDelay:200});});
 async function session(t) {
   const ctx=await browser.newContext({baseURL:origin});t.after(()=>ctx.close());
   const page=await ctx.newPage();page.setDefaultTimeout(60000);
