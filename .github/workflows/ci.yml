@@ -228,7 +228,13 @@ jobs:
           else
             npx playwright install --with-deps chromium
           fi
-      - run: npm test --prefix tests/browser
+      - name: Login, MFA, and client onboarding (isolated Chromium)
+        id: login_browser
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test --prefix tests/browser 2>&1 | tee /tmp/login-browser.log
       - name: Commanding Center timeline and research evidence (real Chromium)
         id: command_center_browser
         continue-on-error: true
@@ -244,13 +250,16 @@ jobs:
           set -o pipefail
           npm run test:ecosystem --prefix tests/browser 2>&1 | tee /tmp/ecosystem-browser.log
       - name: Surface browser-test failure as a check annotation
-        if: steps.command_center_browser.outcome != 'success' || steps.ecosystem_browser.outcome != 'success'
+        if: steps.login_browser.outcome != 'success' || steps.command_center_browser.outcome != 'success' || steps.ecosystem_browser.outcome != 'success'
         shell: bash
         run: |
           mkdir -p tests/browser/artifacts
+          [ -f /tmp/login-browser.log ] && cp /tmp/login-browser.log tests/browser/artifacts/login-browser.log
           [ -f /tmp/command-center-browser.log ] && cp /tmp/command-center-browser.log tests/browser/artifacts/command-center-browser.log
           [ -f /tmp/ecosystem-browser.log ] && cp /tmp/ecosystem-browser.log tests/browser/artifacts/ecosystem-browser.log
           {
+            echo '--- login browser ---'
+            tail -c 7000 /tmp/login-browser.log 2>/dev/null || true
             grep -a 'RUN_API' /tmp/command-center-browser.log 2>/dev/null || true
             echo ' --- tail --- '
             tail -c 7000 /tmp/command-center-browser.log 2>/dev/null || true
