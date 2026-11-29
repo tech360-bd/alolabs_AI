@@ -24,6 +24,7 @@ export default function PortalServicesPage() {
         eyebrow="Services"
         title="What we can do for you"
         lead="Choose a service to see what is included, then send us your requirements. We review every request and reply with a plan and a quotation."
+        actions={<Button asChild variant="outline"><Link href="/portal/industry">Get industry-fit recommendations <ArrowRight className="ml-1 size-4" /></Link></Button>}
       />
       <StateList loading={loading} error={error} isEmpty={services.length === 0} onRetry={reload} emptyTitle="No services are available right now" emptyHint="Please contact support and we will help you directly.">
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">

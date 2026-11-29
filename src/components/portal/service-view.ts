@@ -24,7 +24,13 @@ function money(amount: number, currency: string): string {
 }
 
 export function priceLabel(p: ServiceView['pricing']): string {
+  if (p.type === 'usage_based') return 'Usage-based pricing'
   if (p.amount === null || p.type === 'quote') return 'Priced by quotation'
-  const per = p.interval ? ` / ${p.interval}` : ''
-  return p.type === 'starting_at' ? `From ${money(p.amount, p.currency)}${per}` : `${money(p.amount, p.currency)}${per}`
+  const interval = p.interval === 'hour' ? 'hour' : p.interval
+  const per = interval ? ` / ${interval}` : ''
+  const amount = money(p.amount, p.currency)
+  if (p.type === 'starting_at') return `From ${amount}${per}`
+  if (p.type === 'hourly') return `${amount} / hour`
+  if (p.type === 'retainer') return `${amount}${per || ' / month'} retainer`
+  return `${amount}${per}`
 }

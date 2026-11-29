@@ -73,3 +73,44 @@ test('MFA blocks access until valid TOTP; expired persisted session is denied',a
   await code.fill(otp(Math.floor(Date.now()/30000)));await button.click();const token=await persisted(page,ctx);
   db.prepare('UPDATE Session SET expiresAt=0 WHERE userId=?').run('mfa');assert.equal((await ctx.request.get('/api/auth/me',{headers:{authorization:`Bearer ${token}`}})).status(),401);await page.goto('/dashboard');await page.waitForURL('**/login**');
 });
+
+test('real client signup completes industry onboarding, saves recommendations and persists acceptance',async t=>{
+  const {page,ctx}=await session(t);
+  const email=`industry-${randomBytes(8).toString('hex')}@example.test`;
+  const pass=`Portal!${randomBytes(16).toString('hex')}`;
+  await page.getByRole('button',{name:'Create one'}).click();
+  await page.locator('#reg-name').fill('Browser Industry Customer');
+  await page.locator('#reg-email').fill(email);
+  await page.locator('#reg-password').fill(pass);
+  await page.locator('#reg-confirm').fill(pass);
+  await page.getByRole('button',{name:'Create account',exact:true}).click();
+  await page.waitForURL('**/portal');
+  const token=await page.evaluate(()=>localStorage.getItem('alo_token'));
+  assert.ok(token,'registration persisted the client session for portal API requests');
+  const headers={authorization:`Bearer ${token}`};
+  assert.equal((await ctx.request.get('/api/portal/industry/templates',{headers})).status(),200);
+
+  await page.goto('/portal/industry');
+  await page.getByLabel('Industry').selectOption('healthcare');
+  await page.locator('textarea').nth(0).fill('Increase patient appointment bookings');
+  await page.locator('textarea').nth(1).fill('Healthcare compliance and local visibility');
+  await page.getByRole('button',{name:'Save and get recommendations'}).click();
+  const healthcareCard=page.locator('article').filter({hasText:'healthcare'}).first();
+  await healthcareCard.waitFor();
+  assert.match(await healthcareCard.innerText(),/mention healthcare, compliance/i);
+  await healthcareCard.getByRole('button',{name:'Interested'}).click();
+  await healthcareCard.getByText('Decision saved: accepted',{exact:true}).waitFor();
+
+  const user=db.prepare('SELECT id FROM User WHERE email=?').get(email);
+  assert.ok(user?.id,'registration created the client user');
+  const company=db.prepare('SELECT companyId FROM CompanyUser WHERE userId=?').get(user.id);
+  assert.ok(company?.companyId,'registration provisioned a client tenant');
+  const profile=db.prepare('SELECT industrySlug, goalsJson FROM IndustryProfile WHERE companyId=?').get(company.companyId);
+  assert.equal(profile?.industrySlug,'healthcare');
+  assert.deepEqual(JSON.parse(profile.goalsJson),['Increase patient appointment bookings']);
+  const accepted=db.prepare("SELECT COUNT(*) AS count FROM IndustryRecommendation WHERE companyId=? AND status='accepted'").get(company.companyId);
+  assert.equal(accepted.count,1,'the chosen recommendation is persisted as accepted for this tenant');
+
+  await page.reload();
+  await page.locator('article').filter({hasText:'healthcare'}).getByText('Decision saved: accepted',{exact:true}).waitFor();
+});

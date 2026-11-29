@@ -202,7 +202,12 @@ export async function ensureServiceCatalogue(): Promise<void> {
           internalFulfilment: JSON.stringify(entry.internalFulfilment),
         },
       })
-      .catch(() => undefined); // lost a race with another request — already there
+      .catch((error: unknown) => {
+        // A concurrent request may have inserted this unique slug. Do not hide
+        // connection, permission, schema or disk failures behind a partial catalog.
+        if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') return;
+        throw error;
+      });
   }
 }
 

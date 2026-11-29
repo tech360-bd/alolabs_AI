@@ -267,6 +267,90 @@ describe('tenant isolation between clients', () => {
     expect(staff.status).toBe(401);
   });
 
+  it('executes a real quotation, client revision, final acceptance and project completion journey', async () => {
+    const request = await call((await route('portal/projects')).POST, req('POST', '/api/portal/projects', tokens.clientA, {
+      title: 'Improve customer onboarding',
+      requirements: 'Design a secure, accessible onboarding journey and document the customer handoff.',
+      serviceSlug: 'digital-strategy-consulting',
+      acceptTerms: true,
+    }));
+    expect(request.status, request.text).toBe(200);
+    const projectId = request.json.project.id as string;
+    expect(request.json.project.status).toBe('requested');
+
+    const staffProject = (await route('internal/client-projects/[id]')).PATCH;
+    const reviewing = await call(staffProject, req('PATCH', `/api/internal/client-projects/${projectId}`, tokens.staff, { status: 'reviewing' }), { id: projectId });
+    expect(reviewing.status, reviewing.text).toBe(200);
+
+    const quotation = await call((await route('internal/client-projects/[id]/quotations')).POST,
+      req('POST', `/api/internal/client-projects/${projectId}/quotations`, tokens.staff, {
+        title: 'Customer onboarding scope',
+        lineItems: [{ description: 'Discovery and journey design', quantity: 2, unitPrice: 100 }],
+        taxRate: 10,
+        terms: 'Work begins after client acceptance.',
+      }), { id: projectId });
+    expect(quotation.status, quotation.text).toBe(200);
+    expect(quotation.json.quotation).toMatchObject({ subtotal: 200, tax: 20, total: 220, currency: 'USD', status: 'sent' });
+    expect((await real.db.clientProject.findUnique({ where: { id: projectId } }))?.status).toBe('quotation');
+
+    const respond = (await route('portal/quotations/[id]/respond')).POST;
+    const foreign = await call(respond,
+      req('POST', `/api/portal/quotations/${quotation.json.quotation.id}/respond`, tokens.clientB, { decision: 'accept' }),
+      { id: quotation.json.quotation.id });
+    expect(foreign.status).toBe(404);
+    expect((await real.db.clientQuotation.findUnique({ where: { id: quotation.json.quotation.id } }))?.status).toBe('sent');
+
+    const accepted = await call(respond,
+      req('POST', `/api/portal/quotations/${quotation.json.quotation.id}/respond`, tokens.clientA, { decision: 'accept' }),
+      { id: quotation.json.quotation.id });
+    expect(accepted.status, accepted.text).toBe(200);
+    expect(accepted.json.quotation.status).toBe('accepted');
+    expect(accepted.json.project.status).toBe('approved');
+
+    const started = await call(staffProject, req('PATCH', `/api/internal/client-projects/${projectId}`, tokens.staff, { status: 'in_progress' }), { id: projectId });
+    expect(started.status, started.text).toBe(200);
+    const publish = (await route('internal/client-projects/[id]/deliverables')).POST;
+    const first = await call(publish, req('POST', `/api/internal/client-projects/${projectId}/deliverables`, tokens.staff, {
+      title: 'Onboarding journey map',
+      content: 'The proposed journey starts with a short accessible intake, then verifies account ownership before collecting business requirements.',
+      isFinal: true,
+    }), { id: projectId });
+    expect(first.status, first.text).toBe(200);
+    expect((await real.db.clientProject.findUnique({ where: { id: projectId } }))?.status).toBe('client_review');
+
+    const revision = await call((await route('portal/deliverables/[id]/revision')).POST,
+      req('POST', `/api/portal/deliverables/${first.json.deliverable.id}/revision`, tokens.clientA,
+        { note: 'Please include a clear handoff step for a customer who needs assisted support.' }),
+      { id: first.json.deliverable.id });
+    expect(revision.status, revision.text).toBe(200);
+    expect(revision.json.project.status).toBe('revision');
+    expect((await real.db.clientDeliverable.findUnique({ where: { id: first.json.deliverable.id } }))?.status).toBe('revision_requested');
+
+    const revised = await call(publish, req('POST', `/api/internal/client-projects/${projectId}/deliverables`, tokens.staff, {
+      title: 'Onboarding journey map',
+      content: 'The revised journey includes an accessible intake, account ownership verification, requirements capture, and a staffed assisted-support handoff.',
+      isFinal: true,
+    }), { id: projectId });
+    expect(revised.status, revised.text).toBe(200);
+    expect(revised.json.deliverable.version).toBe(2);
+    expect((await real.db.clientDeliverable.findUnique({ where: { id: first.json.deliverable.id } }))?.status).toBe('superseded');
+    expect((await real.db.clientProject.findUnique({ where: { id: projectId } }))?.status).toBe('client_review');
+
+    const approved = await call((await route('portal/deliverables/[id]/approve')).POST,
+      req('POST', `/api/portal/deliverables/${revised.json.deliverable.id}/approve`, tokens.clientA, {}),
+      { id: revised.json.deliverable.id });
+    expect(approved.status, approved.text).toBe(200);
+    expect(approved.json.deliverable.status).toBe('approved');
+    expect(approved.json.project.status).toBe('completed');
+    expect((await real.db.clientProject.findUnique({ where: { id: projectId } }))?.progress).toBe(100);
+
+    const events = await real.db.clientActivity.findMany({ where: { companyId: ids.companyA, projectId }, select: { type: true } });
+    expect(events.map((event) => event.type)).toEqual(expect.arrayContaining([
+      'project.requested', 'quotation.sent', 'quotation.accepted', 'deliverable.delivered',
+      'deliverable.revision_requested', 'deliverable.approved', 'project.status_changed',
+    ]));
+  });
+
   it('delivers work to the owning client only, and only when it is client-safe', async () => {
     const patch = (await route('internal/client-projects/[id]')).PATCH;
     for (const status of ['reviewing', 'approved', 'in_progress']) {
@@ -294,11 +378,11 @@ describe('tenant isolation between clients', () => {
 
     const list = (await route('portal/deliverables')).GET;
     const forA = await call(list, req('GET', '/api/portal/deliverables', tokens.clientA));
-    expect(forA.json.deliverables).toHaveLength(1);
+    expect(forA.json.deliverables).toContainEqual(expect.objectContaining({ projectId: projectA, title: 'Workflow design' }));
     const forB = await call(list, req('GET', '/api/portal/deliverables', tokens.clientB));
     expect(forB.json.deliverables).toEqual([]);
 
-    const deliverableId = forA.json.deliverables[0].id;
+    const deliverableId = forA.json.deliverables.find((item: { projectId: string; title: string }) => item.projectId === projectA && item.title === 'Workflow design').id;
     const approve = (await route('portal/deliverables/[id]/approve')).POST;
     expect((await call(approve, req('POST', `/api/portal/deliverables/${deliverableId}/approve`, tokens.clientB, {}), { id: deliverableId })).status).toBe(404);
     const dl = (await route('portal/deliverables/[id]/download')).GET;
@@ -327,8 +411,51 @@ describe('nothing internal reaches a client', () => {
   it('describes services without saying how they are produced', async () => {
     const { GET } = await route('portal/services');
     const result = await call(GET, req('GET', '/api/portal/services', tokens.clientA));
-    expect(result.json.services.length).toBeGreaterThanOrEqual(6);
+    expect(result.json.services).toHaveLength(25);
+    expect(result.json.services.map((service: { slug: string }) => service.slug)).toContain('seo-studio');
+    expect(result.json.services.map((service: { slug: string }) => service.slug)).toContain('video-studio');
     expect(result.text).not.toMatch(/internalFulfilment|AgentOS|\bLLM\b|OpenAI|Ollama|\bagents?\b/i);
+  });
+
+  it('lets Super Admin create a service and exposes only its client-safe view', async () => {
+    const slug = 'integration-test-service';
+    const { POST } = await route('internal/service-offerings');
+    const payload = {
+      slug,
+      name: 'Integration Test Service',
+      category: 'Testing',
+      summary: 'A safe test offer for checking service catalogue configuration.',
+      description: 'This offer is created only in an isolated test database and removed after verification.',
+      scope: 'Test scope.',
+      deliveryTimeframe: 'One test run.',
+      terms: 'No external service is called.',
+      benefits: ['Configurable client benefits'],
+      deliverables: ['A safe test result'],
+      pricingModel: 'fixed',
+      priceAmount: 25,
+      currency: 'USD',
+      sortOrder: 999,
+      internalFulfilment: { serviceLine: 'private-fulfilment-route-only' },
+    };
+
+    try {
+      const created = await call(POST, req('POST', '/api/internal/service-offerings', tokens.superAdmin, payload));
+      expect(created.status, created.text).toBe(200);
+      expect(created.json.offering.slug).toBe(slug);
+      expect(created.json.offering.priceAmount).toBe(25);
+
+      const denied = await call(POST, req('POST', '/api/internal/service-offerings', tokens.clientA, payload));
+      expect(denied.status).toBe(401);
+
+      const detail = await call((await route('portal/services/[slug]')).GET, req('GET', `/api/portal/services/${slug}`, tokens.clientA), { slug });
+      expect(detail.status, detail.text).toBe(200);
+      expect(detail.json.service.slug).toBe(slug);
+      expect(detail.json.service.pricing).toMatchObject({ type: 'fixed', amount: 25, currency: 'USD' });
+      expect(detail.json.service).not.toHaveProperty('internalFulfilment');
+      expect(detail.text).not.toContain('private-fulfilment-route-only');
+    } finally {
+      await real.db.serviceOffering.deleteMany({ where: { slug } });
+    }
   });
 
   it('blocks a response that would carry an internal field, instead of sending it', async () => {
@@ -391,5 +518,140 @@ describe('registration and role changes cannot cross the boundary', () => {
     const response = await POST(new NextRequest('http://localhost/api/auth/logout', { method: 'POST', headers: { authorization: `Bearer ${token}` } }));
     expect(response.status).toBe(200);
     expect(await verifySessionToken(token, { audience: 'client' })).toBeNull();
+  });
+});
+
+describe('industry selection and saved recommendations', () => {
+  const profileA = {
+    industrySlug: 'healthcare', businessStage: 'growing',
+    goals: ['Increase patient appointment bookings'], currentServices: ['website-design-development'],
+    challenges: ['healthcare compliance and local visibility'],
+  };
+  const profileB = {
+    industrySlug: 'retail', businessStage: 'established',
+    goals: ['Improve ecommerce conversion and customer retention'], currentServices: ['ecommerce-growth'],
+    challenges: ['retail loyalty and repeat purchase'],
+  };
+  let recommendationA = '';
+
+  it('lists forty published templates to a client but refuses staff and anonymous sessions', async () => {
+    const { GET } = await route('portal/industry/templates');
+    const visible = await call(GET, req('GET', '/api/portal/industry/templates', tokens.clientA));
+    expect(visible.status, visible.text).toBe(200);
+    expect(visible.json.templates).toHaveLength(40);
+    expect(new Set(visible.json.templates.map((template: { slug: string }) => template.slug)).size).toBe(40);
+    expect(visible.text).not.toContain('companyId');
+    expect((await call(GET, req('GET', '/api/portal/industry/templates', tokens.staff))).status).toBe(401);
+    expect((await call(GET, req('GET', '/api/portal/industry/templates', ''))).status).toBe(401);
+  });
+
+  it('persists client A profile and explainable template-version recommendations in the real database', async () => {
+    const { POST, GET } = await route('portal/industry/recommendations');
+    const generated = await call(POST, req('POST', '/api/portal/industry/recommendations', tokens.clientA, profileA));
+    expect(generated.status, generated.text).toBe(200);
+    expect(generated.json.profile).toMatchObject(profileA);
+    expect(generated.json.recommendations).toHaveLength(5);
+    expect(generated.json.recommendations[0]).toMatchObject({ slug: 'healthcare', templateVersion: 1, score: expect.any(Number) });
+    expect(generated.json.recommendations[0].rationale.join(' ')).toMatch(/selected industry/i);
+    expect(generated.text).not.toContain('companyId');
+
+    const profile = await real.db.industryProfile.findUnique({ where: { companyId: ids.companyA } });
+    expect(profile?.industrySlug).toBe('healthcare');
+    expect(JSON.parse(profile!.goalsJson)).toEqual(profileA.goals);
+    const rows = await real.db.industryRecommendation.findMany({ where: { companyId: ids.companyA }, include: { template: true } });
+    expect(rows).toHaveLength(5);
+    expect(rows.every((row) => row.companyId === ids.companyA && row.templateVersion === row.template.version)).toBe(true);
+    expect(rows.every((row) => JSON.parse(row.rationaleJson).length > 0 && JSON.parse(row.sourceProfileJson).industrySlug === 'healthcare')).toBe(true);
+    recommendationA = generated.json.recommendations[0].id;
+
+    const reloaded = await call(GET, req('GET', '/api/portal/industry/recommendations', tokens.clientA));
+    expect(reloaded.status).toBe(200);
+    expect(reloaded.json.profile).toMatchObject({ industrySlug: 'healthcare', goals: profileA.goals });
+    expect(reloaded.json.recommendations).toHaveLength(5);
+  });
+
+  it('persists tenant B independently and blocks cross-tenant recommendation reads and decisions', async () => {
+    const { POST, GET } = await route('portal/industry/recommendations');
+    const tamperingBefore = await violations('tenant_tampering_denied');
+    const generatedB = await call(POST, req('POST', '/api/portal/industry/recommendations', tokens.clientB, profileB));
+    expect(generatedB.status, generatedB.text).toBe(200);
+    expect(generatedB.json.recommendations[0].slug).toBe('retail');
+    expect((await real.db.industryProfile.findUnique({ where: { companyId: ids.companyB } }))?.industrySlug).toBe('retail');
+
+    const before = await real.db.industryRecommendation.findUnique({ where: { id: recommendationA } });
+    const foreignDecision = await call((await route('portal/industry/recommendations/[id]')).PATCH,
+      req('PATCH', `/api/portal/industry/recommendations/${recommendationA}`, tokens.clientB, { status: 'accepted' }), { id: recommendationA });
+    expect(foreignDecision.status).toBe(404);
+    expect((await real.db.industryRecommendation.findUnique({ where: { id: recommendationA } }))?.status).toBe(before?.status);
+
+    const listB = await call(GET, req('GET', `/api/portal/industry/recommendations?companyId=${ids.companyA}`, tokens.clientB, undefined, { 'x-company-id': ids.companyA }));
+    expect(listB.status).toBe(200);
+    expect(listB.json.profile.industrySlug).toBe('retail');
+    expect(listB.json.recommendations.every((row: { id: string }) => generatedB.json.recommendations.some((item: { id: string }) => item.id === row.id))).toBe(true);
+    expect(listB.text).not.toContain(recommendationA);
+    expect(await violations('tenant_tampering_denied')).toBeGreaterThan(tamperingBefore);
+  });
+
+  it('records accepted/dismissed decisions and supersedes only prior suggestions', async () => {
+    const patch = (await route('portal/industry/recommendations/[id]')).PATCH;
+    const accepted = await call(patch, req('PATCH', `/api/portal/industry/recommendations/${recommendationA}`, tokens.clientA, { status: 'accepted' }), { id: recommendationA });
+    expect(accepted.status, accepted.text).toBe(200);
+    expect(accepted.json.recommendation.status).toBe('accepted');
+
+    const { POST, GET } = await route('portal/industry/recommendations');
+    const regenerated = await call(POST, req('POST', '/api/portal/industry/recommendations', tokens.clientA, { ...profileA, goals: ['Reduce patient onboarding delays'] }));
+    expect(regenerated.status).toBe(200);
+    expect((await real.db.industryRecommendation.findUnique({ where: { id: recommendationA } }))?.status).toBe('accepted');
+    const saved = await call(GET, req('GET', '/api/portal/industry/recommendations', tokens.clientA));
+    expect(saved.json.recommendations.some((row: { status: string }) => row.status === 'superseded')).toBe(true);
+    expect(saved.json.recommendations.filter((row: { status: string }) => row.status === 'suggested')).toHaveLength(5);
+
+    const dismissId = regenerated.json.recommendations[0].id;
+    const dismissed = await call(patch, req('PATCH', `/api/portal/industry/recommendations/${dismissId}`, tokens.clientA, { status: 'dismissed' }), { id: dismissId });
+    expect(dismissed.status).toBe(200);
+    expect(dismissed.json.recommendation.status).toBe('dismissed');
+  });
+
+  it('rejects malformed profile inputs without writing profile or recommendation rows', async () => {
+    const { POST } = await route('portal/industry/recommendations');
+    const beforeProfile = await real.db.industryProfile.count({ where: { companyId: ids.companyB } });
+    const beforeRows = await real.db.industryRecommendation.count({ where: { companyId: ids.companyB } });
+    const invalid = await call(POST, req('POST', '/api/portal/industry/recommendations', tokens.clientB, { ...profileB, unexpected: 'ignore-me' }));
+    expect(invalid.status).toBe(400);
+    const unavailable = await call(POST, req('POST', '/api/portal/industry/recommendations', tokens.clientB, { ...profileB, industrySlug: 'not-a-real-industry' }));
+    expect(unavailable.status).toBe(400);
+    expect(await real.db.industryProfile.count({ where: { companyId: ids.companyB } })).toBe(beforeProfile);
+    expect(await real.db.industryRecommendation.count({ where: { companyId: ids.companyB } })).toBe(beforeRows);
+  });
+
+  it('restricts version authoring to Super Admin and only publishes validated immutable versions', async () => {
+    const path = 'internal/industry-templates';
+    const create = (await route(path)).POST;
+    const config = {
+      keywords: ['healthcare', 'patient'],
+      suggestedServices: ['website-design-development', 'local-business-marketing'],
+      onboardingQuestions: ['What patient segment do you serve?'],
+      workflow: ['Review the patient journey', 'Approve accessible content'],
+      kpis: ['appointments'],
+    };
+    const payload = { slug: 'healthcare', name: 'Healthcare Playbook v2', segment: 'health-wellness', summary: 'Reviewed healthcare playbook version two.', config };
+    expect((await call(create, req('POST', '/api/internal/industry-templates', tokens.staff, payload))).status).toBe(403);
+    const draft = await call(create, req('POST', '/api/internal/industry-templates', tokens.superAdmin, payload));
+    expect(draft.status, draft.text).toBe(200);
+    expect(draft.json.template).toMatchObject({ slug: 'healthcare', version: 2, status: 'draft' });
+
+    const { PATCH } = await route('internal/industry-templates/[id]');
+    const invalidEdit = await call(PATCH, req('PATCH', `/api/internal/industry-templates/${draft.json.template.id}`, tokens.superAdmin, { config: { ...config, suggestedServices: ['fake-service'] } }), { id: draft.json.template.id });
+    expect(invalidEdit.status).toBe(400);
+    const published = await call(PATCH, req('PATCH', `/api/internal/industry-templates/${draft.json.template.id}`, tokens.superAdmin, { status: 'published' }), { id: draft.json.template.id });
+    expect(published.status, published.text).toBe(200);
+    expect(published.json.template).toMatchObject({ version: 2, status: 'published' });
+    expect((await real.db.industryTemplate.findUnique({ where: { slug_version: { slug: 'healthcare', version: 1 } } }))?.status).toBe('archived');
+
+    const clientCatalog = await call((await route('portal/industry/templates')).GET, req('GET', '/api/portal/industry/templates', tokens.clientA));
+    expect(clientCatalog.json.templates.find((template: { slug: string }) => template.slug === 'healthcare')).toMatchObject({ version: 2, name: 'Healthcare Playbook v2' });
+    const olderRecommendation = await real.db.industryRecommendation.findFirst({ where: { companyId: ids.companyA, templateVersion: 1 } });
+    expect(olderRecommendation).not.toBeNull();
+    expect((await real.db.industryTemplate.findUnique({ where: { id: olderRecommendation!.templateId } }))?.version).toBe(1);
   });
 });

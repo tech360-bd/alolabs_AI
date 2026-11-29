@@ -1,20 +1,68 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/api-auth';
+import type { Prisma } from '@prisma/client';
+import { requireCompanyAuth } from '@/lib/api-auth';
 import { db } from '@/lib/db';
+import { agentCompanyScope } from '@/lib/agent-access';
 
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth();
+    const user = await requireCompanyAuth();
     const id = new URL(req.url).searchParams.get('id');
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
 
-    const agent = await db.agent.findUnique({
-      where: { id },
-      include: {
+    const companyMemoryWhere: Prisma.AgentMemoryWhereInput = { companyId: user.companyId };
+    const companyTaskWhere: Prisma.TaskWhereInput = { companyId: user.companyId };
+    const agent = await db.agent.findFirst({
+      where: { id, ...agentCompanyScope(user.companyId, 'view') },
+      select: {
+        id: true,
+        agentId: true,
+        name: true,
+        slug: true,
+        type: true,
+        role: true,
+        purpose: true,
+        departmentId: true,
+        departmentName: true,
+        status: true,
+        version: true,
+        createdAt: true,
+        updatedAt: true,
         department: { select: { name: true, slug: true } },
-        memory: { orderBy: { updatedAt: 'desc' }, take: 50 },
-        tasks: { orderBy: { createdAt: 'desc' }, take: 10 },
-        _count: { select: { memory: true, tasks: true } },
+        memory: {
+          where: companyMemoryWhere,
+          orderBy: { updatedAt: 'desc' },
+          take: 50,
+          select: {
+            id: true,
+            category: true,
+            content: true,
+            useCount: true,
+            successCount: true,
+            temperature: true,
+            createdAt: true,
+          },
+        },
+        tasks: {
+          where: companyTaskWhere,
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            priority: true,
+            departmentId: true,
+            createdAt: true,
+            completedAt: true,
+          },
+        },
+        _count: {
+          select: {
+            memory: { where: companyMemoryWhere },
+            tasks: { where: companyTaskWhere },
+          },
+        },
       },
     });
     if (!agent) return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
@@ -60,6 +108,9 @@ export async function GET(req: NextRequest) {
   } catch (error: unknown) {
     if (error instanceof Error && error.message.includes('Unauthorized')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (error instanceof Error && error.message.includes('Forbidden')) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
