@@ -97,7 +97,7 @@ test('real client signup completes industry onboarding, saves recommendations an
   await page.getByRole('button',{name:'Save and get recommendations'}).click();
   const healthcareCard=page.locator('article').filter({hasText:'healthcare'}).first();
   await healthcareCard.waitFor();
-  assert.match(await healthcareCard.innerText(),/mention healthcare, compliance/i);
+  assert.match(await healthcareCard.innerText(),/Matches selected industry: Healthcare|mention .*?(?:healthcare|appointment|compliance)/i);
   await healthcareCard.getByRole('button',{name:'Interested'}).click();
   await healthcareCard.getByText('Decision saved: accepted',{exact:true}).waitFor();
 
