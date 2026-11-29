@@ -327,8 +327,51 @@ describe('nothing internal reaches a client', () => {
   it('describes services without saying how they are produced', async () => {
     const { GET } = await route('portal/services');
     const result = await call(GET, req('GET', '/api/portal/services', tokens.clientA));
-    expect(result.json.services.length).toBeGreaterThanOrEqual(6);
+    expect(result.json.services).toHaveLength(25);
+    expect(result.json.services.map((service: { slug: string }) => service.slug)).toContain('seo-studio');
+    expect(result.json.services.map((service: { slug: string }) => service.slug)).toContain('video-studio');
     expect(result.text).not.toMatch(/internalFulfilment|AgentOS|\bLLM\b|OpenAI|Ollama|\bagents?\b/i);
+  });
+
+  it('lets Super Admin create a service and exposes only its client-safe view', async () => {
+    const slug = 'integration-test-service';
+    const { POST } = await route('internal/service-offerings');
+    const payload = {
+      slug,
+      name: 'Integration Test Service',
+      category: 'Testing',
+      summary: 'A safe test offer for checking service catalogue configuration.',
+      description: 'This offer is created only in an isolated test database and removed after verification.',
+      scope: 'Test scope.',
+      deliveryTimeframe: 'One test run.',
+      terms: 'No external service is called.',
+      benefits: ['Configurable client benefits'],
+      deliverables: ['A safe test result'],
+      pricingModel: 'fixed',
+      priceAmount: 25,
+      currency: 'USD',
+      sortOrder: 999,
+      internalFulfilment: { serviceLine: 'integration-test' },
+    };
+
+    try {
+      const created = await call(POST, req('POST', '/api/internal/service-offerings', tokens.superAdmin, payload));
+      expect(created.status, created.text).toBe(200);
+      expect(created.json.offering.slug).toBe(slug);
+      expect(created.json.offering.priceAmount).toBe(25);
+
+      const denied = await call(POST, req('POST', '/api/internal/service-offerings', tokens.clientA, payload));
+      expect(denied.status).toBe(401);
+
+      const detail = await call((await route('portal/services/[slug]')).GET, req('GET', `/api/portal/services/${slug}`, tokens.clientA), { slug });
+      expect(detail.status, detail.text).toBe(200);
+      expect(detail.json.service.slug).toBe(slug);
+      expect(detail.json.service.pricing).toMatchObject({ type: 'fixed', amount: 25, currency: 'USD' });
+      expect(detail.json.service).not.toHaveProperty('internalFulfilment');
+      expect(detail.text).not.toContain('integration-test');
+    } finally {
+      await real.db.serviceOffering.deleteMany({ where: { slug } });
+    }
   });
 
   it('blocks a response that would carry an internal field, instead of sending it', async () => {
