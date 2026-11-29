@@ -28,6 +28,33 @@
 ### Removed
 - Nothing. Zero deletions.
 
+## [Unreleased] — 2026-11-29 super-admin "add anything" registry + new link audit
+
+### Added
+- **Super Admin "Add Anything" service registry** — super-admin-only dashboard page
+  (`/dashboard/super-admin/services`) + API (`/api/super-admin/services`,
+  `/api/super-admin/services/[id]`) to register ANY external/self-hosted system with
+  executable license compliance (AVOID rejected; REUSE only for permissive /
+  weak-copyleft; strong copyleft / source-available / proprietary must be
+  API_INTEGRATE or LEARN), no raw secrets (`credentialRef` reference only), audit
+  events on every mutation, idempotent upsert by slug.
+  - `src/lib/super-admin/service-registry.ts` — pure fail-closed validation + CRUD
+  - `SuperAdminServiceEntry` model added to `prisma/schema.prisma` and
+    `prisma/schema.mysql.prisma` + additive migration
+    `prisma/migrations/mysql/20261129_super_admin_service_registry.sql`
+    (paired `_rollback.sql`)
+  - `__tests__/unit/super-admin-service-registry.test.ts` — license-policy contract tests
+  - `SUPER_ADMIN_ADD_ANYTHING_2026-11-29.md` — design, API usage, honest DoD
+- **REQUESTED_LINKS_AUDIT_2026-11-29.md** — per-link verdicts: sahilatahar/Code-Sync
+  (MIT, approved candidate), postmill-ai/postmill-app (AGPL-3.0, restricted),
+  MeiGen-AI org 18 repos (5 usable Apache-2.0/MIT code repos, GPU-heavy, phase-2),
+  MirrorFly org 26 repos (commercial CPaaS client samples — NOT free with self-host),
+  free-claude-code + topics/jarvis-ai re-confirmed.
+- **Build-same-service plan** — for every non-free/restricted system, in-project
+  equivalents under the zero-paid policy (MirrorFly → self-hosted IM service;
+  jarvis.institute → covered by ALOLAS_AI local-model stack; paid telephony →
+  rasonyang Apache-2.0 stack blueprint). Blueprint only; not shipped code unless marked.
+
 ## [Unreleased] — 2026-11-28 self-hosted free stack
 ### Added
 - **docker-compose.selfhost-free-stack.yml** — 7 opt-in profiles / 14 services
@@ -87,3 +114,21 @@
 - Docs: audit doc gains a Round-3 license-evidence table (Rocket.Chat MIT
   verified from the upstream LICENSE text; Jitsi Apache-2.0; Postmill AGPL);
   integration guide gains enablement commands + Rocket.Chat↔Jitsi wiring.
+
+### 2026-11-29 — EricTechPro/jarvis added to the Super Admin dashboard
+- Confirmed the requested link (`https://github.com/EricTechPro/jarvis.git`,
+  AGPL-3.0, 151 stars, Tauri desktop computer-use assistant) was **not**
+  previously present in the super admin dashboard link-coverage registry
+  (0 code-search hits; registry held only the topic-jarvis-ai, jarvis.cx and
+  jarvis.institute rows) — then added it.
+- `src/lib/link-coverage/registry.ts`: new row `erictechpro-jarvis`,
+  verdict `reference` (AGPL-3.0 upstream = reference-only per license policy;
+  capability maps to the existing first-party agent runtime / Command Agent
+  tool loop / Command Router), evidence paths verified against the working
+  tree, upstreamMeta checked 2026-11-29.
+- `__tests__/lib/link-coverage.test.ts`: `EXPECTED_LINKS` locked to include
+  `github.com/EricTechPro/jarvis` (count, dedupe and membership assertions).
+- `REQUESTED_LINKS_AUDIT_2026-11-29.md`: before-state confirmation evidence,
+  upstream license audit, verdict reasoning and DoD honesty statement.
+- topics/jarvis-ai and Alishahryar1/free-claude-code re-confirmed as already
+  registered (2026-11-28 sweep); no rework. No runtime or compose changes.

@@ -114,6 +114,9 @@ const MODEL_SHORT_FIELDS: Record<string, Set<string>> = {
   MeetingSession: new Set(['providerKind', 'hostUserId', 'recordingState', 'obsScene']),
   WorkflowIntegration: new Set(['engineKind', 'licenseVerdict']),
   IntegrationHealth: new Set(['targetType']),
+  // Super Admin "Add Anything" registry (2026-11-29): bounded enums/labels
+  // and audit ids stay VARCHAR(191); free-text and long fields stay LongText.
+  SuperAdminServiceEntry: new Set(['displayName', 'kind', 'licenseClass', 'strategy', 'licenseSpdx', 'createdBy']),
 };
 
 const lines = mysqlSchema.split('\n');
