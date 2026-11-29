@@ -351,7 +351,7 @@ describe('nothing internal reaches a client', () => {
       priceAmount: 25,
       currency: 'USD',
       sortOrder: 999,
-      internalFulfilment: { serviceLine: 'integration-test' },
+      internalFulfilment: { serviceLine: 'private-fulfilment-route-only' },
     };
 
     try {
@@ -368,7 +368,7 @@ describe('nothing internal reaches a client', () => {
       expect(detail.json.service.slug).toBe(slug);
       expect(detail.json.service.pricing).toMatchObject({ type: 'fixed', amount: 25, currency: 'USD' });
       expect(detail.json.service).not.toHaveProperty('internalFulfilment');
-      expect(detail.text).not.toContain('integration-test');
+      expect(detail.text).not.toContain('private-fulfilment-route-only');
     } finally {
       await real.db.serviceOffering.deleteMany({ where: { slug } });
     }
