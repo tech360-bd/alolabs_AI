@@ -1534,6 +1534,22 @@ export const LINK_COVERAGE: CoverageEntry[] = [
     upstreamMeta: { checkedAt: '2026-11-28' },
   },
 
+  // Requested 2026-11-29 (single-link round; upstream metadata read from the
+  // GitHub API on that date). Registered in the Super Admin dashboard
+  // Link Coverage tab per the "add anything" intake flow.
+  {
+    id: 'erictechpro-jarvis', url: 'https://github.com/EricTechPro/jarvis.git', kind: 'repository', category: 'Reference & content',
+    upstream: 'EricTechPro/jarvis — AGPL-3.0 desktop Jarvis assistant (151 stars, Tauri/JavaScript, created 2026-11-22): sees the screen, points, draws, clicks and calls tools, grounded in a local second brain.',
+    verdict: 'reference',
+    claim: 'Checked via the GitHub API on 2026-11-29 and added to the Super Admin dashboard Link Coverage registry. AGPL-3.0 upstream stays reference-only per license policy (no upstream code copied); its screen-grounded computer-use loop (pointer/draw/click + tool calls, local LLM, second-brain memory) maps to first-party equivalents that already exist here.',
+    evidence: [
+      { label: 'Agent tool loop', path: 'src/lib/agent-runtime/tool-loop.ts', kind: 'library' },
+      { label: 'Command Agent tools', path: 'src/lib/command-agent/tools.ts', kind: 'library' },
+      { label: 'Command Router privacy enforcement', path: 'src/lib/ai-router/command-router.ts', kind: 'library' },
+    ],
+    upstreamMeta: { stars: 151, language: 'JavaScript', archived: false, checkedAt: '2026-11-29' },
+  },
+
 ];
 
 /** Convenience lookups used by the API route, the panel and the tests. */
