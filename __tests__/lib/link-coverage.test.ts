@@ -129,6 +129,9 @@ const EXPECTED_LINKS = [
   'github.com/search?q=ai+call&type=repositories',
   'jarvis.cx',
   'jarvis.institute/compare/jarvis-vs-chatgpt',
+  // Requested 2026-11-29 (single-link round: EricTechPro/jarvis, AGPL-3.0
+  // reference row; upstream metadata read from the GitHub API that day).
+  'github.com/EricTechPro/jarvis',
 ];
 
 function normalise(url: string): string {
