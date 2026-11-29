@@ -267,6 +267,90 @@ describe('tenant isolation between clients', () => {
     expect(staff.status).toBe(401);
   });
 
+  it('executes a real quotation, client revision, final acceptance and project completion journey', async () => {
+    const request = await call((await route('portal/projects')).POST, req('POST', '/api/portal/projects', tokens.clientA, {
+      title: 'Improve customer onboarding',
+      requirements: 'Design a secure, accessible onboarding journey and document the customer handoff.',
+      serviceSlug: 'digital-strategy-consulting',
+      acceptTerms: true,
+    }));
+    expect(request.status, request.text).toBe(200);
+    const projectId = request.json.project.id as string;
+    expect(request.json.project.status).toBe('requested');
+
+    const staffProject = (await route('internal/client-projects/[id]')).PATCH;
+    const reviewing = await call(staffProject, req('PATCH', `/api/internal/client-projects/${projectId}`, tokens.staff, { status: 'reviewing' }), { id: projectId });
+    expect(reviewing.status, reviewing.text).toBe(200);
+
+    const quotation = await call((await route('internal/client-projects/[id]/quotations')).POST,
+      req('POST', `/api/internal/client-projects/${projectId}/quotations`, tokens.staff, {
+        title: 'Customer onboarding scope',
+        lineItems: [{ description: 'Discovery and journey design', quantity: 2, unitPrice: 100 }],
+        taxRate: 10,
+        terms: 'Work begins after client acceptance.',
+      }), { id: projectId });
+    expect(quotation.status, quotation.text).toBe(200);
+    expect(quotation.json.quotation).toMatchObject({ subtotal: 200, tax: 20, total: 220, currency: 'USD', status: 'sent' });
+    expect((await real.db.clientProject.findUnique({ where: { id: projectId } }))?.status).toBe('quotation');
+
+    const respond = (await route('portal/quotations/[id]/respond')).POST;
+    const foreign = await call(respond,
+      req('POST', `/api/portal/quotations/${quotation.json.quotation.id}/respond`, tokens.clientB, { decision: 'accept' }),
+      { id: quotation.json.quotation.id });
+    expect(foreign.status).toBe(404);
+    expect((await real.db.clientQuotation.findUnique({ where: { id: quotation.json.quotation.id } }))?.status).toBe('sent');
+
+    const accepted = await call(respond,
+      req('POST', `/api/portal/quotations/${quotation.json.quotation.id}/respond`, tokens.clientA, { decision: 'accept' }),
+      { id: quotation.json.quotation.id });
+    expect(accepted.status, accepted.text).toBe(200);
+    expect(accepted.json.quotation.status).toBe('accepted');
+    expect(accepted.json.project.status).toBe('approved');
+
+    const started = await call(staffProject, req('PATCH', `/api/internal/client-projects/${projectId}`, tokens.staff, { status: 'in_progress' }), { id: projectId });
+    expect(started.status, started.text).toBe(200);
+    const publish = (await route('internal/client-projects/[id]/deliverables')).POST;
+    const first = await call(publish, req('POST', `/api/internal/client-projects/${projectId}/deliverables`, tokens.staff, {
+      title: 'Onboarding journey map',
+      content: 'The proposed journey starts with a short accessible intake, then verifies account ownership before collecting business requirements.',
+      isFinal: true,
+    }), { id: projectId });
+    expect(first.status, first.text).toBe(200);
+    expect((await real.db.clientProject.findUnique({ where: { id: projectId } }))?.status).toBe('client_review');
+
+    const revision = await call((await route('portal/deliverables/[id]/revision')).POST,
+      req('POST', `/api/portal/deliverables/${first.json.deliverable.id}/revision`, tokens.clientA,
+        { note: 'Please include a clear handoff step for a customer who needs assisted support.' }),
+      { id: first.json.deliverable.id });
+    expect(revision.status, revision.text).toBe(200);
+    expect(revision.json.project.status).toBe('revision');
+    expect((await real.db.clientDeliverable.findUnique({ where: { id: first.json.deliverable.id } }))?.status).toBe('revision_requested');
+
+    const revised = await call(publish, req('POST', `/api/internal/client-projects/${projectId}/deliverables`, tokens.staff, {
+      title: 'Onboarding journey map',
+      content: 'The revised journey includes an accessible intake, account ownership verification, requirements capture, and a staffed assisted-support handoff.',
+      isFinal: true,
+    }), { id: projectId });
+    expect(revised.status, revised.text).toBe(200);
+    expect(revised.json.deliverable.version).toBe(2);
+    expect((await real.db.clientDeliverable.findUnique({ where: { id: first.json.deliverable.id } }))?.status).toBe('superseded');
+    expect((await real.db.clientProject.findUnique({ where: { id: projectId } }))?.status).toBe('client_review');
+
+    const approved = await call((await route('portal/deliverables/[id]/approve')).POST,
+      req('POST', `/api/portal/deliverables/${revised.json.deliverable.id}/approve`, tokens.clientA, {}),
+      { id: revised.json.deliverable.id });
+    expect(approved.status, approved.text).toBe(200);
+    expect(approved.json.deliverable.status).toBe('approved');
+    expect(approved.json.project.status).toBe('completed');
+    expect((await real.db.clientProject.findUnique({ where: { id: projectId } }))?.progress).toBe(100);
+
+    const events = await real.db.clientActivity.findMany({ where: { companyId: ids.companyA, projectId }, select: { type: true } });
+    expect(events.map((event) => event.type)).toEqual(expect.arrayContaining([
+      'project.requested', 'quotation.sent', 'quotation.accepted', 'deliverable.delivered',
+      'deliverable.revision_requested', 'deliverable.approved', 'project.status_changed',
+    ]));
+  });
+
   it('delivers work to the owning client only, and only when it is client-safe', async () => {
     const patch = (await route('internal/client-projects/[id]')).PATCH;
     for (const status of ['reviewing', 'approved', 'in_progress']) {
@@ -294,11 +378,11 @@ describe('tenant isolation between clients', () => {
 
     const list = (await route('portal/deliverables')).GET;
     const forA = await call(list, req('GET', '/api/portal/deliverables', tokens.clientA));
-    expect(forA.json.deliverables).toHaveLength(1);
+    expect(forA.json.deliverables).toContainEqual(expect.objectContaining({ projectId: projectA, title: 'Workflow design' }));
     const forB = await call(list, req('GET', '/api/portal/deliverables', tokens.clientB));
     expect(forB.json.deliverables).toEqual([]);
 
-    const deliverableId = forA.json.deliverables[0].id;
+    const deliverableId = forA.json.deliverables.find((item: { projectId: string; title: string }) => item.projectId === projectA && item.title === 'Workflow design').id;
     const approve = (await route('portal/deliverables/[id]/approve')).POST;
     expect((await call(approve, req('POST', `/api/portal/deliverables/${deliverableId}/approve`, tokens.clientB, {}), { id: deliverableId })).status).toBe(404);
     const dl = (await route('portal/deliverables/[id]/download')).GET;
