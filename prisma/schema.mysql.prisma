@@ -147,6 +147,15 @@ model Agent {
   selfImprovement   String @db.LongText   @default("{}")
   productivityRules String @db.LongText   @default("{}")
   status            String   @default("active")
+  // Risk-based autonomy. `autonomyLevel` is the highest risk band this agent
+  // may act on unaided (1 observe / 2 assist / 3 delegate / 4 autonomous);
+  // CRITICAL always requires a human whatever the level. Null means
+  // "unconfigured", which the engine treats as level 1, never as unrestricted.
+  autonomyLevel    Int?     @default(1)
+  // JSON array of ActionClass values this agent may never perform, even at
+  // level 4. Parsed defensively; unknown entries are ignored, and the level
+  // ceiling still applies to everything not listed.
+  forbiddenActions String @db.LongText   @default("[]")
   version           Int      @default(1)
   // Tenant that owns this agent (null = legacy row created before tenant ownership).
   companyId         String?
@@ -4525,6 +4534,10 @@ model Entitlement {
   quotaLimit  Int       @default(1000) // requests per billing period
   quotaUsed   Int       @default(0)
   quotaPeriod String @db.LongText    @default("monthly") // monthly, daily, total
+  /// Start of the current quota window. Reset when the window expires so
+  /// `quotaUsed` is per-period rather than monotonically increasing. Read by
+  /// `src/lib/api/quota-service.ts`; null means "window never opened".
+  quotaPeriodStart DateTime?
   grantedAt   DateTime  @default(now())
   expiresAt   DateTime?
   revokedAt   DateTime?
