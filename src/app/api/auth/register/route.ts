@@ -7,6 +7,7 @@ import { CLIENT_ROLE } from '@/lib/access/surfaces';
 import { recordAccessViolation } from '@/lib/access/audit';
 import { provisionClientAccount } from '@/lib/client-services/operations';
 import { provisionDefaultWorkspace } from '@/lib/platform/workspaces';
+import { resolveClientIp } from '@/lib/request-ip';
 
 // Public self-registration creates CLIENT accounts and nothing else. The
 // schema names every field that is read; `role`, `accountType`, `isActive`
@@ -86,13 +87,9 @@ export async function POST(request: NextRequest) {
     const token = await createSessionToken(user.id, { method: 'register' });
 
     // Log registration event
-    const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
-    const clientIp = (
-      request.headers.get('x-real-ip')?.trim()
-      || (trustProxy ? request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined)
-      || (request as NextRequest & { ip?: string }).ip?.trim()
-      || 'unknown'
-    ).slice(0, 64);
+    // Single trusted-proxy resolver: no forwarding header is read unless a
+    // trusted proxy is configured. See src/lib/request-ip.ts.
+    const clientIp = resolveClientIp(request);
     const userAgent = request.headers.get('user-agent') || 'unknown';
 
     await db.auditLog.create({

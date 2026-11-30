@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveClientIp } from '@/lib/request-ip';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { createSessionToken, verifySessionToken } from '@/lib/auth';
@@ -26,18 +27,9 @@ const mfaVerifyBodySchema = z
     message: 'Verification code is required',
   });
 
+/** Delegates to the single trusted-proxy resolver — see src/lib/request-ip.ts. */
 function getClientIp(request: NextRequest): string {
-  const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-  if (trustProxy) {
-    const forwarded = request.headers.get('x-forwarded-for');
-    if (forwarded) {
-      const rightmost = forwarded.split(',').at(-1)?.trim();
-      if (rightmost) return rightmost;
-    }
-  }
-  return 'unknown';
+  return resolveClientIp(request);
 }
 
 function extractSessionToken(request: NextRequest): string | null {

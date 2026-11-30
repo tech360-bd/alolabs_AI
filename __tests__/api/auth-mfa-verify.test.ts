@@ -98,6 +98,7 @@ describe('POST /api/auth/mfa/verify — login context', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('rejects and removes a pending token after its five-minute lifetime', async () => {
@@ -123,6 +124,9 @@ describe('POST /api/auth/mfa/verify — login context', () => {
       value: JSON.stringify({ userId: user.id, rememberMe: true, createdAt: now }),
     });
     const code = generateTotp(secret, now);
+    // A forwarding header is only honoured behind a trusted proxy; without the
+    // flag the resolver refuses to record an attacker-chosen address.
+    vi.stubEnv('TRUST_PROXY', 'true');
     const request = new MockNextRequest(
       { tempToken, context: 'login', code },
       { 'x-real-ip': '203.0.113.9', 'user-agent': 'Firefox/Linux' },

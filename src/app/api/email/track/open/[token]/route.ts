@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { resolveClientIp, UNKNOWN_CLIENT_IP } from '@/lib/request-ip';
 import { EmailTrackingService, TRACKING_GIF } from '@/lib/email/tracking';
 import { recordTrackingEvent } from '@/lib/email/tracking-store';
 
@@ -30,12 +31,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ tok
   const service = new EmailTrackingService();
   if (!service.isConfigured() || !service.verifyToken(messageId, token, 'open')) return gif;
 
-  const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
-  const ip = trustProxy
-    ? request.headers.get('x-real-ip')?.trim() ||
-      request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() ||
-      undefined
-    : undefined;
+  // Behind a trusted proxy the resolver returns a real address; without one it
+  // returns 'unknown', which is recorded as "source not established" rather
+  // than storing a header value the client chose.
+  const resolvedIp = resolveClientIp(request);
+  const ip = resolvedIp === UNKNOWN_CLIENT_IP ? undefined : resolvedIp;
   const userAgent = request.headers.get('user-agent')?.slice(0, 500) || undefined;
 
   try {

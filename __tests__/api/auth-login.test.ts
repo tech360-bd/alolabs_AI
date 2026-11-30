@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock NextRequest
 class MockNextRequest {
@@ -75,6 +75,13 @@ import { createSessionToken } from '@/lib/auth';
 describe('POST /api/auth/login', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Each test starts from the default (no proxy in front, no forwarding
+    // headers trusted). Tests that need the trusted path opt in with stubEnv.
+    vi.unstubAllEnvs();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('should return 400 when email is missing', async () => {
@@ -171,6 +178,10 @@ describe('POST /api/auth/login', () => {
     mockUserUpdate.mockResolvedValue({});
     mockAuditLogCreate.mockResolvedValue({});
 
+    // A forwarding header is only honoured behind a trusted proxy. Sending
+    // x-real-ip without TRUST_PROXY must NOT set the session's ipAddress — that
+    // was the spoofing defect. Set the trust flag to assert the trusted path.
+    vi.stubEnv('TRUST_PROXY', 'true');
     const request = new MockNextRequest(
       { email: 'remembered@alo.com', password: 'correct', rememberMe: true },
       { 'x-real-ip': '203.0.113.7', 'user-agent': 'Firefox/Linux' },

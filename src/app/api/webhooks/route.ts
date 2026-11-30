@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import crypto from 'crypto';
 import { requireAuth, canManageCompany, type AuthenticatedUser } from '@/lib/api-auth';
 import { validateExternalUrlSyntax } from '@/lib/security/ssrf';
+import { resolveClientIp } from '@/lib/request-ip';
 
 /**
  * /api/webhooks — webhook config management.
@@ -13,8 +14,9 @@ import { validateExternalUrlSyntax } from '@/lib/security/ssrf';
  * may optionally filter by `?company=<slug>` for support.
  */
 
+/** Delegates to the single trusted-proxy resolver — see src/lib/request-ip.ts. */
 function clientIp(request: NextRequest): string {
-  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  return resolveClientIp(request);
 }
 
 async function audit(userId: string, action: string, details: Record<string, unknown>, ip: string) {

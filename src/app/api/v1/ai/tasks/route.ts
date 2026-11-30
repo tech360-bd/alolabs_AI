@@ -2,7 +2,7 @@ import { v1Handler, v1Body, V1Error } from '@/lib/v1';
 import { db } from '@/lib/db';
 import { z } from 'zod';
 import { createHash, randomUUID } from 'node:crypto';
-import { requireEntitlement, incrementUsage } from '@/lib/api/entitlements';
+import { requireEntitlement, refundUsage } from '@/lib/api/entitlements';
 import { publicTaskResponse, publicTaskStatus as mapTaskStatus } from '@/lib/api/public-response';
 import { createRun } from '@/lib/runs';
 
@@ -161,10 +161,11 @@ export const POST = v1Handler(async ({ identity }, request) => {
     }
     const message = error instanceof Error ? error.message : 'task enqueue failed';
     console.error('[v1/ai/tasks POST] enqueue failed', message);
+    // The quota unit was charged when the request was admitted. No billable work
+    // happened, so release it rather than billing for a failure.
+    await refundUsage(entitlement.serviceId, identity.companyId, 1);
     throw new V1Error('Task could not be enqueued for execution.', 503, 'INTERNAL_ERROR');
   }
-
-  await incrementUsage(entitlement.serviceId, identity.companyId, 1);
 
   await db.auditLog.create({
     data: {

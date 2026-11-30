@@ -1,4 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveClientIp } from '@/lib/request-ip';
+
+/**
+ * The recorded address must be one we trust. Without a configured proxy this is
+ * 'unknown', which is honest; previously the first (client-written) hop of
+ * x-forwarded-for was persisted into the audit row.
+ */
+function auditClientIp(request: NextRequest): string {
+  return resolveClientIp(request);
+}
 import { z } from 'zod';
 import { requireRole } from '@/lib/api-auth';
 import { authFailure } from '@/lib/api/route-errors';
@@ -123,7 +133,7 @@ export async function POST(request: NextRequest) {
       ...(input.projectId ? { projectId: input.projectId } : {}),
       ...(input.attachments ? { attachments: input.attachments } : {}),
       requestId: request.headers.get('x-request-id') ?? undefined,
-      ipAddress: request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? undefined,
+      ipAddress: auditClientIp(request),
     });
 
     if (result.status === 'rejected') {
