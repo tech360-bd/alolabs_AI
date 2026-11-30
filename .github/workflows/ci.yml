@@ -179,6 +179,23 @@ jobs:
         run: node scripts/validate-compose.mjs
       - name: Validate host capacity budget
         run: node scripts/validate-capacity.mjs
+      - name: Validate lockfile agreement
+        # CI installs from bun.lock; the Docker image installs from
+        # package-lock.json. Nothing checked that the two agreed, so a dependency
+        # added with `bun add` passed CI and broke the deploy. Dependency-free:
+        # it reads both lockfiles rather than reinstalling.
+        run: node scripts/check-lockfiles.mjs
+      - name: Validate README model and route counts
+        # The README advertised 272 models / 557 routes against an actual 288 / 573.
+        # A stale headline number is the first thing a reviewing engineer checks,
+        # and it was wrong, which makes the rest of the document provisional. This
+        # derives both figures from the tree and fails on drift.
+        run: node scripts/check-readme-counts.mjs
+      - name: Validate migration pairing
+        # Every forward migration under prisma/migrations/mysql/ must have a
+        # rollback, so a failed deploy can be reversed without improvising SQL
+        # against a customer database.
+        run: node scripts/check-migrations.mjs
       - name: Validate API route auth coverage
         # Dependency-free. src/proxy.ts is the Next 16 edge gate and is
         # fail-closed, but it only checks that a Bearer token is PRESENT — the

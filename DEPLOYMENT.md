@@ -525,16 +525,36 @@ pm2 restart alo-labs-ai-eos
 ### 16.4 Database Errors
 
 ```bash
-# Regenerate Prisma client
-bunx prisma generate
-
-# Verify database file exists
-ls -la /opt/alo-labs-ai-eos/db/custom.db
-
-# Reset and re-seed (DESTRUCTIVE — only if needed)
-bunx prisma db push --force-reset
-bunx tsx scripts/seed-v3.ts
+# Diagnose first — do not reset anything until the cause is known.
+bunx prisma generate                       # regenerate the client
+ls -la /opt/alo-labs-ai-eos/db/custom.db   # confirm the file is present
+bunx prisma migrate status                 # which migrations have applied?
 ```
+
+> **`prisma db push` is NOT a deployment step.** It was previously listed here as
+> `bunx prisma db push --force-reset`, which **drops every table and all customer
+> data** in the production database. It is not a troubleshooting command and must
+> never be run against production. This section used to recommend it, so treat any
+> runbook or script that still contains it as unsafe.
+>
+> `db push` is also not the supported schema path in this repository: schema changes
+> ship as paired forward/rollback migrations under `prisma/migrations/mysql/`, and
+> `scripts/check-migrations.mjs` enforces that every forward migration has a
+> rollback. Deploy with:
+
+```bash
+# Supported path: apply pending migrations (forward only, no destruction).
+bunx prisma migrate deploy
+
+# Verify the schema now matches the migrations.
+bunx prisma migrate status
+node scripts/check-migrations.mjs
+```
+
+> **If the schema genuinely must be rebuilt** (a corrupt dev database, never
+> production), take a verified backup first, then use the guarded restore path in
+> `docs/operations/ROLLBACK_RUNBOOK.md`. There is no supported destructive
+> shortcut; `--force-reset` deletes data belonging to customers.
 
 ### 16.5 SSL / Certificate Issues
 
