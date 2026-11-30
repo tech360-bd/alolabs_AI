@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { db } from './db';
+import { checkLimit as checkDistributedLimit } from './security/rate-limiter';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -26,29 +27,9 @@ export interface GatewayResult {
   errorCode?: number;
 }
 
-// ─── In-memory rate limit store ─────────────────────────────────────────────
-
-interface RateLimitEntry {
-  count: number;
-  resetAt: number;
-}
-
-const rateLimitStore = new Map<string, RateLimitEntry>();
-
-function cleanupRateLimits() {
-  const now = Date.now();
-  for (const [key, entry] of rateLimitStore.entries()) {
-    if (now > entry.resetAt) {
-      rateLimitStore.delete(key);
-    }
-  }
-}
-
-// Cleanup every 60 seconds (do not keep process alive on its own)
-if (typeof globalThis !== 'undefined') {
-  const interval = setInterval(cleanupRateLimits, 60_000);
-  interval.unref?.();
-}
+// Rate limiting is delegated to src/lib/security/rate-limiter.ts, which uses a
+// single atomic Redis operation per check when configured and is shared across
+// replicas. The per-module Map that used to live here was neither.
 
 // ─── HMAC helpers ────────────────────────────────────────────────────────────
 
@@ -146,25 +127,23 @@ export async function verifyApiKey(apiKey: string) {
 // ─── Rate Limiting ───────────────────────────────────────────────────────────
 
 /**
- * Check and enforce per-minute rate limit for an API key
- * Returns true if the request is within limits, false if rate limited
+ * Check and enforce the per-minute rate limit for an API key.
+ *
+ * Delegates to the single distributed limiter (one atomic Redis Lua script when
+ * REDIS_URL is configured, an in-process sliding window otherwise). This module
+ * previously kept its own Map keyed on `apiKeyId:minute`, which was NOT shared
+ * between replicas — a key configured at 60/min got 60xN with N instances — and
+ * lost its counters on every deploy.
+ *
+ * The key prefix is shared with src/lib/api/rate-limit.ts on purpose: one API
+ * key has one budget across every surface it can call. Two prefixes would let a
+ * key configured at 60/min spend 60 on the gateway and 60 more on /v1.
+ *
+ * @returns true when the request is within the limit.
  */
-export function checkRateLimit(apiKeyId: string, limit: number = 1000): boolean {
-  const now = Date.now();
-  const windowKey = `${apiKeyId}:${Math.floor(now / 60_000)}`;
-
-  const entry = rateLimitStore.get(windowKey);
-  if (!entry || now > entry.resetAt) {
-    rateLimitStore.set(windowKey, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-
-  if (entry.count >= limit) {
-    return false;
-  }
-
-  entry.count++;
-  return true;
+export async function checkRateLimit(apiKeyId: string, limit: number = 1000): Promise<boolean> {
+  const result = await checkDistributedLimit(`v1:key:${apiKeyId}`, limit, 60_000);
+  return result.allowed;
 }
 
 // ─── Service Permission ──────────────────────────────────────────────────────
@@ -327,7 +306,7 @@ export async function validateGatewayRequest(
   }
 
   // 4. Check rate limit
-  const withinLimit = checkRateLimit(keyData.id, keyData.rateLimit);
+  const withinLimit = await checkRateLimit(keyData.id, keyData.rateLimit);
   if (!withinLimit) {
     return {
       authenticated: false,
