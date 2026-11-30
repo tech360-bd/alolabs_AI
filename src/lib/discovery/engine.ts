@@ -15,7 +15,7 @@
 
 import { db } from '@/lib/db';
 import { randomUUID } from 'node:crypto';
-import { checkSsrf } from '@/lib/webhooks/ssrf-guard';
+import { checkSsrf, fetchWithPinnedDns } from '@/lib/security/ssrf';
 
 export type CapabilityClassification = 'WORKING' | 'PARTIAL' | 'BROKEN' | 'UNVERIFIED' | 'MISSING' | 'BLOCKED';
 
@@ -168,21 +168,24 @@ async function discoverViaApi(targetUrl: string, authorization?: string): Promis
   try {
     // Attempt to fetch a capabilities manifest from the customer's API.
     // This is the ONLY endpoint we inspect — we do not crawl.
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10_000);
-    const res = await fetch(targetUrl, {
+    //
+    // Pinned fetch: checkSsrf() above vetted a resolved address, and this dials
+    // that same address, so a DNS rebind between the check and the connection
+    // cannot turn an authorized customer URL into an internal-host request.
+    // Redirects are not followed (maxRedirects: 0) — the guard above validated
+    // one URL, and silently hopping elsewhere would escape that validation.
+    const res = await fetchWithPinnedDns(targetUrl, {
       headers: authorization ? { Authorization: `Bearer ${authorization}` } : {},
-      signal: controller.signal,
-      redirect: 'manual',
+      timeoutMs: 10_000,
+      maxRedirects: 0,
     });
-    clearTimeout(timeout);
 
     if (res.status >= 200 && res.status < 300) {
       let body: unknown = null;
       try {
-        body = await res.json();
+        body = JSON.parse(res.body);
       } catch {
-        body = await res.text();
+        body = res.body;
       }
 
       // Inspect the response for AI-capability indicators.
