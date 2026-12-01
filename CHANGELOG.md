@@ -132,3 +132,15 @@
   upstream license audit, verdict reasoning and DoD honesty statement.
 - topics/jarvis-ai and Alishahryar1/free-claude-code re-confirmed as already
   registered (2026-11-28 sweep); no rework. No runtime or compose changes.
+
+### 2026-11-30 — free messaging-stack feasibility links (playSMS, Infobip org)
+- Checked the requested links: playSMS (GPL-3.0 web SMS portal fronting
+  Kannel/Gammu/Jasmin — free self-host) and the Infobip org (122 repos, all
+  client SDKs; CPaaS backend proprietary — classified `not_applicable`, same
+  as the MirrorFly org row). domovina.ai re-confirmed as a podcast/media
+  platform, not a messaging provider; covered by the existing `sms-domovina`
+  row. Verdict table in `REQUESTED_LINKS_AUDIT_2026-11-30.md`.
+- `src/lib/link-coverage/registry.ts`: rows `playsms` (reference) and
+  `infobip-org` (not_applicable); registry 111 → 113 rows.
+- `__tests__/lib/link-coverage.test.ts`: EXPECTED_LINKS +2.
+- Documentation-only; no code, schema or workflow change.

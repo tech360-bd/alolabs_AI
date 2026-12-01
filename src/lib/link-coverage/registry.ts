@@ -1550,6 +1550,34 @@ export const LINK_COVERAGE: CoverageEntry[] = [
     upstreamMeta: { stars: 151, language: 'JavaScript', archived: false, checkedAt: '2026-11-29' },
   },
 
+  // Requested 2026-11-30: free messaging-stack feasibility (playSMS, Infobip org).
+  {
+    id: 'playsms', url: 'https://github.com/playsms/playsms.git', kind: 'repository', category: 'Voice, calls & SMS',
+    upstream: 'playSMS — free open-source web SMS portal (PHP, GPL-3.0) fronting Kannel, Gammu, SMS Server Tools and Jasmin SMSCs with routing, credits and bulk broadcast.',
+    verdict: 'reference',
+    claim: 'An SMS surface (single send, campaigns, panel) and a provider-adapter pattern already exist here; playSMS is kept as a functional reference for multi-SMSC routing and credit accounting, with no GPL code copied and no instance deployed.',
+    evidence: [
+      { label: 'SMS send route', path: 'src/app/api/sms/route.ts', kind: 'route' },
+      { label: 'SMS campaign route', path: 'src/app/api/sms/campaigns/route.ts', kind: 'route' },
+      { label: 'SMS panel', path: 'src/components/panels/sms-panel.tsx', kind: 'panel' },
+      { label: 'Self-host free stack compose', path: 'docker-compose.selfhost-free-stack.yml', kind: 'config' },
+    ],
+    gap: 'No playSMS (or Jasmin/Kannel) instance is deployed; if adopted, run the published upstream image unmodified as a separate service and point the SMS route at its HTTP API with live-delivery verification.',
+    upstreamMeta: { stars: 895, language: 'PHP', archived: false, checkedAt: '2026-11-30' },
+  },
+  {
+    id: 'infobip-org', url: 'https://github.com/orgs/infobip/repositories', kind: 'repository', category: 'Voice, calls & SMS',
+    upstream: 'Infobip GitHub org (122 repositories: mobile messaging/RTC SDKs and API client libraries; the CPaaS gateway backend itself is proprietary paid cloud).',
+    verdict: 'not_applicable',
+    claim: 'Inspected the org and confirmed every public repository is a client SDK or example — no open-source gateway backend; the messaging-adapter pattern here is provider-agnostic, so a licensed Infobip account would plug in like the existing httpSMS adapter without vendoring anything.',
+    evidence: [
+      { label: 'httpSMS adapter (provider-agnostic pattern)', path: 'src/lib/integrations/connectors/messaging/httpsms.ts', kind: 'library' },
+      { label: 'SMS HTTP client', path: 'src/lib/sms/httpsms-client.ts', kind: 'library' },
+      { label: 'SMS route', path: 'src/app/api/sms/route.ts', kind: 'route' },
+    ],
+    gap: 'Using Infobip itself requires a paid account and credentials; no Infobip API client is wired and no live dispatch exists.',
+    upstreamMeta: { checkedAt: '2026-11-30' },
+  },
 ];
 
 /** Convenience lookups used by the API route, the panel and the tests. */
