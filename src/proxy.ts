@@ -8,6 +8,7 @@ import {
 import { isMetricsScrape } from '@/lib/access/metrics-scrape';
 import { matchesPublicApiRoute, type PublicApiRoute } from '@/lib/access/public-api-routes';
 import { verifyEdgeJwt, type EdgeJwtClaims } from '@/lib/access/edge-jwt';
+import { resolveClientIp } from '@/lib/request-ip';
 
 // ─── Public API routes (no Bearer token required) ────────────────────────────
 // Exact entries match only that pathname. A trailing slash is required to
@@ -189,20 +190,13 @@ const REQUEST_METHOD_HEADER = 'x-alo-request-method';
 
 // ─── IP & Credential Helpers ──────────────────────────────────────────────────
 
+/**
+ * The edge uses the same trusted-proxy resolver as every route handler, so the
+ * bucket the proxy rate-limits against is the bucket the login lockout uses.
+ * Before this, `x-real-ip` was honoured here without checking TRUST_PROXY.
+ */
 function getClientIp(request: NextRequest): string {
-  const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
-  if (trustProxy) {
-    const realIp = request.headers.get('x-real-ip')?.trim();
-    if (realIp) return realIp;
-    const forwarded = request.headers.get('x-forwarded-for');
-    if (forwarded) {
-      const hops = forwarded.split(',').map((h) => h.trim()).filter(Boolean);
-      const rightmost = hops.at(-1);
-      if (rightmost) return rightmost;
-    }
-  }
-  const peerIp = (request as NextRequest & { ip?: string }).ip;
-  return peerIp?.trim() || 'direct';
+  return resolveClientIp(request);
 }
 
 const COMPANY_API_KEY_RE = /^alo_(?!pk_)[A-Za-z0-9_-]{8,}$/;

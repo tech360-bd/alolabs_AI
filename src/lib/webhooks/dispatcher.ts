@@ -6,7 +6,7 @@
 import { sleep as delay } from '@/lib/sleep';
 import { createHmac, randomUUID } from 'node:crypto';
 import { db } from '@/lib/db';
-import { checkSsrf, checkRedirectSsrf } from './ssrf-guard';
+import { checkSsrf, checkRedirectSsrf, fetchWithPinnedDns } from '@/lib/security/ssrf';
 import { sanitizePublic } from '@/lib/api/public-response';
 
 const SCHEMA_VERSION = '1.0';
@@ -80,9 +80,11 @@ export async function dispatchToWebhook(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     attempts = attempt;
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10_000);
-      const res = await fetch(config.url, {
+      // Pinned fetch: the address validated by checkSsrf() above is the address
+      // dialled, so a DNS rebind cannot redirect a webhook at an internal host.
+      // maxRedirects: 0 keeps the existing redirect policy — a 3xx is returned
+      // here and re-validated below rather than followed automatically.
+      const res = await fetchWithPinnedDns(config.url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -94,10 +96,9 @@ export async function dispatchToWebhook(
           'User-Agent': 'alolabs-webhook-dispatcher/1.0',
         },
         body,
-        signal: controller.signal,
-        redirect: 'manual',
+        timeoutMs: 10_000,
+        maxRedirects: 0,
       });
-      clearTimeout(timeout);
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get('location') ?? '';
         if (location) {

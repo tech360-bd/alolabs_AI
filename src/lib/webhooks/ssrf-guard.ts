@@ -1,122 +1,59 @@
 /**
- * SSRF guard for outbound webhook delivery.
+ * COMPATIBILITY SHIM — do not add new policy here.
  *
- * Blocks requests to loopback, private, link-local, reserved, and other
- * prohibited internal destinations. Validates DNS resolution and rechecks
- * redirects. Prevents DNS rebinding where feasible.
+ * This module used to hold a second, independent SSRF implementation. It
+ * disagreed with `src/lib/security/ssrf.ts` about which addresses are internal
+ * (it missed the hex form of IPv4-mapped IPv6, all of fe80::/10 beyond the
+ * `fe80` prefix match, ff00::/8, CGNAT 100.64/10, numeric/hex IPv4 shorthands,
+ * and URL credentials). Keeping two policies meant a fix landed on one half of
+ * the call sites and not the other.
  *
- * Per Decision 6 security requirements.
+ * The policy now lives in one place. These exports exist only so the existing
+ * `checkSsrf()` callers — `src/lib/webhooks/dispatcher.ts`,
+ * `src/lib/research/public-page.ts`, `src/lib/discovery/engine.ts` — keep their
+ * import paths while running the canonical, DNS-resolving, connection-pinning
+ * implementation.
+ *
+ * If you are adding an outbound fetch: import `guardedFetch` from
+ * `@/lib/security/ssrf` directly.
  */
 
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import {
+  checkSsrf as canonicalCheckSsrf,
+  checkRedirectSsrf as canonicalCheckRedirectSsrf,
+  type SsrfCheckResult,
+} from '@/lib/security/ssrf';
+import { classifyIp } from '@/lib/security/ip-policy';
 
-// Blocked IPv4 ranges as [startIp, endIp] string pairs (avoids BigInt which
-// requires ES2020+; the repo's tsconfig targets ES2017).
-const BLOCKED_RANGES: ReadonlyArray<{ start: number; end: number; label: string }> = [
-  { start: ipToInt('0.0.0.0'), end: ipToInt('0.255.255.255'), label: '0.0.0.0/8 (this network)' },
-  { start: ipToInt('10.0.0.0'), end: ipToInt('10.255.255.255'), label: '10.0.0.0/8 (private)' },
-  { start: ipToInt('127.0.0.0'), end: ipToInt('127.255.255.255'), label: '127.0.0.0/8 (loopback)' },
-  { start: ipToInt('169.254.0.0'), end: ipToInt('169.254.255.255'), label: '169.254.0.0/16 (link-local)' },
-  { start: ipToInt('172.16.0.0'), end: ipToInt('172.31.255.255'), label: '172.16.0.0/12 (private)' },
-  { start: ipToInt('192.0.0.0'), end: ipToInt('192.0.0.255'), label: '192.0.0.0/24 (reserved)' },
-  { start: ipToInt('192.0.2.0'), end: ipToInt('192.0.2.255'), label: '192.0.2.0/24 (TEST-NET-1)' },
-  { start: ipToInt('192.168.0.0'), end: ipToInt('192.168.255.255'), label: '192.168.0.0/16 (private)' },
-  { start: ipToInt('198.18.0.0'), end: ipToInt('198.19.255.255'), label: '198.18.0.0/15 (benchmark)' },
-  { start: ipToInt('198.51.100.0'), end: ipToInt('198.51.100.255'), label: '198.51.100.0/24 (TEST-NET-2)' },
-  { start: ipToInt('203.0.113.0'), end: ipToInt('203.0.113.255'), label: '203.0.113.0/24 (TEST-NET-3)' },
-  { start: ipToInt('224.0.0.0'), end: ipToInt('239.255.255.255'), label: '224.0.0.0/4 (multicast)' },
-  { start: ipToInt('240.0.0.0'), end: ipToInt('255.255.255.255'), label: '240.0.0.0/4 (reserved)' },
-];
+export type { SsrfCheckResult };
 
-function ipToInt(ip: string): number {
-  const parts = ip.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((p) => isNaN(p) || p < 0 || p > 255)) return -1;
-  return ((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3];
-}
-
-function isBlockedIP(ip: string): { blocked: boolean; reason?: string } {
-  const family = isIP(ip);
-  if (family === 0) return { blocked: true, reason: 'invalid IP' };
-
-  // F5: Normalize IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) and apply IPv4
-  // private/reserved exclusions to them. Without this, ::ffff:127.0.0.1 would
-  // bypass the IPv4 blocklist because isIP() reports it as IPv6.
-  if (family === 6) {
-    const lower = ip.toLowerCase();
-    // Strip the IPv4-mapped prefix ::ffff: (and the long form ::ffff:0:) so
-    // the embedded IPv4 address is checked against the IPv4 blocklist.
-    const mappedMatch = lower.match(/^::ffff:(?:0:)?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-    if (mappedMatch) {
-      const ipv4 = mappedMatch[1];
-      const ipv4Check = isBlockedIP(ipv4);
-      if (ipv4Check.blocked) {
-        return { blocked: true, reason: `IPv4-mapped IPv6 → ${ipv4}: ${ipv4Check.reason}` };
-      }
-      return { blocked: false };
-    }
-    if (lower === '::1' || lower === '::') return { blocked: true, reason: 'loopback/unspecified IPv6' };
-    if (lower.startsWith('fc') || lower.startsWith('fd')) return { blocked: true, reason: 'unique-local IPv6' };
-    if (lower.startsWith('fe80')) return { blocked: true, reason: 'link-local IPv6' };
-    return { blocked: false };
-  }
-  const val = ipToInt(ip);
-  if (val < 0) return { blocked: true, reason: 'invalid IPv4' };
-  for (const range of BLOCKED_RANGES) {
-    if (val >= range.start && val <= range.end) return { blocked: true, reason: range.label };
-  }
-  return { blocked: false };
-}
-
-const BLOCKED_HOSTNAMES = new Set([
-  'localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback',
-  'broadcasthost', 'metadata.google.internal',
-]);
-
-export interface SsrfCheckResult {
-  allowed: boolean;
-  reason?: string;
-  resolvedIp?: string;
-}
-
+/**
+ * Validate a target URL, including DNS resolution of every answer.
+ *
+ * The previous implementation only classified IP literals and resolved names,
+ * but never pinned the resulting connection, so a rebinding resolver could pass
+ * the check and then answer differently for the real connection. Callers that
+ * actually fetch should prefer `guardedFetch()`; this remains for the ones that
+ * only need a yes/no before handing the URL to their own transport.
+ */
 export async function checkSsrf(targetUrl: string): Promise<SsrfCheckResult> {
-  let parsed: URL;
-  try {
-    parsed = new URL(targetUrl);
-  } catch {
-    return { allowed: false, reason: 'invalid URL' };
-  }
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    return { allowed: false, reason: `blocked protocol: ${parsed.protocol}` };
-  }
-  const hostname = parsed.hostname;
-  if (BLOCKED_HOSTNAMES.has(hostname.toLowerCase())) {
-    return { allowed: false, reason: `blocked hostname: ${hostname}` };
-  }
-  if (isIP(hostname)) {
-    const check = isBlockedIP(hostname);
-    if (check.blocked) return { allowed: false, reason: `blocked IP: ${check.reason}` };
-    return { allowed: true, resolvedIp: hostname };
-  }
-  let records;
-  try {
-    records = await lookup(hostname, { all: true });
-  } catch {
-    return { allowed: false, reason: 'DNS resolution failed' };
-  }
-  if (records.length === 0) return { allowed: false, reason: 'no DNS records' };
-  for (const record of records) {
-    const check = isBlockedIP(record.address);
-    if (check.blocked) return { allowed: false, reason: `resolved to blocked IP ${record.address}: ${check.reason}` };
-  }
-  return { allowed: true, resolvedIp: records[0].address };
+  return canonicalCheckSsrf(targetUrl);
 }
 
+/** Re-validates a redirect target under the same policy as a first-hop URL. */
 export async function checkRedirectSsrf(redirectUrl: string): Promise<SsrfCheckResult> {
-  return checkSsrf(redirectUrl);
+  return canonicalCheckRedirectSsrf(redirectUrl);
 }
 
-/** Test helper: expose the in-process IP check for unit tests (no DNS). */
+/**
+ * Test helper retained for the F5 regression suite.
+ *
+ * @deprecated The suite now exercises `checkSsrf()` end-to-end; this exists so
+ * older assertions keep compiling.
+ */
 export function _isBlockedIPForTests(ip: string): { blocked: boolean; reason?: string } {
-  return isBlockedIP(ip);
+  const verdict = classifyIp(ip);
+  return verdict.blocked
+    ? { blocked: true, reason: verdict.reason ?? 'blocked' }
+    : { blocked: false };
 }

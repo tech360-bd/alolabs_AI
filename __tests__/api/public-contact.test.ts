@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
  * POST /api/public/contact — the public website's enquiry form.
@@ -50,10 +50,19 @@ type RouteResponse = {
 // gets a fresh one — otherwise tests would trip the 5-per-window limit.
 let ipCounter = 0;
 
+/**
+ * The route resolves the caller's address through the single trusted-proxy
+ * resolver, which ignores every forwarding header unless TRUST_PROXY is set —
+ * that is the fix for the spoofable-header defect. These tests set the trust
+ * flag so that an explicit `ip` argument models "the address the proxy saw",
+ * which is what per-IP rate limiting is defined against in production.
+ */
 function post(body: unknown, ip?: string): Promise<RouteResponse> {
   const callerIp = ip || `203.0.113.${++ipCounter}`;
   return POST({
-    headers: { get: (name: string) => (name === 'x-forwarded-for' ? callerIp : null) },
+    headers: {
+      get: (name: string) => (name === 'x-forwarded-for' ? callerIp : null),
+    },
     // A raw string body (not JSON text) makes a real `request.json()` throw —
     // mirror that so the invalid-body branch is exercised faithfully.
     json: async () => {
@@ -62,6 +71,10 @@ function post(body: unknown, ip?: string): Promise<RouteResponse> {
     },
   } as unknown as Parameters<typeof POST>[0]) as Promise<RouteResponse>;
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const VALID = {
   name: 'Ayesha Rahman',
@@ -72,6 +85,9 @@ const VALID = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Model a deployment behind the reverse proxy, so forwarding headers are
+  // trusted and per-IP limiting can be exercised.
+  vi.stubEnv('TRUST_PROXY', 'true');
   mockContactCreate.mockResolvedValue({ id: 'contact-1' });
   mockNoteCreate.mockResolvedValue({ id: 'note-1' });
   mockSettingsFindMany.mockResolvedValue([]);
@@ -145,6 +161,20 @@ describe('POST /api/public/contact — honeypot', () => {
     expect(body.delivered).toBe(true);
     expect(mockContactCreate).not.toHaveBeenCalled();
     expect(mockNoteCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/public/contact — forwarding header trust', () => {
+  it('ignores x-forwarded-for when no trusted proxy is configured', async () => {
+    // Without TRUST_PROXY the header is attacker-controlled and must not be
+    // used as a rate-limit key: N different headers must share one bucket.
+    vi.stubEnv('TRUST_PROXY', 'false');
+    for (let i = 0; i < 5; i++) {
+      const res = await post(VALID, `198.51.100.${i + 1}`);
+      expect(res.status).toBe(200);
+    }
+    const blocked = await post(VALID, '198.51.100.99');
+    expect(blocked.status).toBe(429);
   });
 });
 

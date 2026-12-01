@@ -14,6 +14,7 @@
 import { db } from '@/lib/db';
 import { hasScope, type V1Identity } from '@/lib/v1-auth';
 import { checkRateLimit } from '@/lib/api/rate-limit';
+import { chargeQuota, releaseQuota } from '@/lib/api/quota-service';
 import { V1Error } from '@/lib/v1';
 
 export interface EntitlementCheckResult {
@@ -58,7 +59,21 @@ export async function requireEntitlement(
   if (entitlement.expiresAt && entitlement.expiresAt < new Date()) {
     throw new V1Error('Entitlement expired.', 403, 'ENTITLEMENT_REQUIRED');
   }
-  if (entitlement.quotaUsed >= entitlement.quotaLimit) {
+  // Quota is decided and charged by `chargeQuota()` — one conditional UPDATE,
+  // so concurrent requests cannot all pass the same read. The previous check
+  // here was a read-then-write (TOCTOU): N bursts all observed the same
+  // `quotaUsed`, all passed, and all incremented.
+  //
+  // Rollout: `ALO_QUOTA_MODE` is 'off' by default, so this behaves exactly as
+  // before until an operator opts in. 'audit' charges and logs without refusing
+  // so the billing impact can be measured first. See src/lib/api/quota-service.ts.
+  const decision = await chargeQuota({
+    companyId: identity.companyId,
+    serviceId: service.id,
+    units: 1,
+    context: { scope: requiredScope, slug: serviceSlug },
+  });
+  if (!decision.allowed) {
     throw new V1Error('Usage quota exceeded.', 429, 'QUOTA_EXCEEDED');
   }
 
@@ -71,7 +86,9 @@ export async function requireEntitlement(
       select: { rateLimit: true },
     });
     const limit = apiKey?.rateLimit ?? 1000; // fail-safe default if row missing
-    const rl = checkRateLimit(identity.keyId, limit);
+    // abuseSensitive: this is the billed path, and a credential-bearing call
+    // that must not be served by a per-instance limiter during a Redis outage.
+    const rl = await checkRateLimit(identity.keyId, limit, { abuseSensitive: true });
     if (!rl.allowed) {
       throw new V1Error('Too many requests. Please slow down.', 429, 'RATE_LIMITED');
     }
@@ -87,16 +104,20 @@ export async function requireEntitlement(
 }
 
 /**
- * Increment the entitlement quota usage after a successful service call.
- * Best-effort; does not fail the request if the increment fails.
+ * @deprecated Charging now happens atomically inside `requireEntitlement()`.
+ *
+ * Kept as a no-op so existing callers do not charge twice. Previously this ran
+ * after the handler and only on one of the four entitlement routes, so the
+ * figure reported to customers was not the figure being enforced.
  */
-export async function incrementUsage(serviceId: string, companyId: string, units = 1): Promise<void> {
-  try {
-    await db.entitlement.update({
-      where: { companyId_serviceId: { companyId, serviceId } },
-      data: { quotaUsed: { increment: units } },
-    });
-  } catch {
-    /* best-effort */
-  }
+export async function incrementUsage(_serviceId: string, _companyId: string, _units = 1): Promise<void> {
+  // Intentional no-op: see the deprecation note above.
+}
+
+/**
+ * Release units charged for a call that failed before doing billable work.
+ * Clamped so a double release cannot credit a tenant free capacity.
+ */
+export async function refundUsage(serviceId: string, companyId: string, units = 1): Promise<void> {
+  await releaseQuota(companyId, serviceId, units);
 }

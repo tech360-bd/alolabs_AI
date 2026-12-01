@@ -1,5 +1,6 @@
 import { sessionTtlHours } from '@/lib/session-ttl';
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveClientIp } from '@/lib/request-ip';
 import crypto from 'crypto';
 import { compare } from 'bcrypt';
 import { db } from '@/lib/db';
@@ -17,19 +18,9 @@ const loginBodySchema = z.object({
   rememberMe: z.boolean().optional().default(false),
 }).strict();
 
+/** Delegates to the single trusted-proxy resolver — see src/lib/request-ip.ts. */
 function getClientIp(request: NextRequest): string {
-  const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp.slice(0, 64);
-  if (trustProxy) {
-    const forwarded = request.headers.get('x-forwarded-for');
-    if (forwarded) {
-      const rightmost = forwarded.split(',').at(-1)?.trim();
-      if (rightmost) return rightmost.slice(0, 64);
-    }
-  }
-  const peerIp = (request as NextRequest & { ip?: string }).ip?.trim();
-  return peerIp ? peerIp.slice(0, 64) : 'unknown';
+  return resolveClientIp(request);
 }
 
 export async function POST(request: NextRequest) {

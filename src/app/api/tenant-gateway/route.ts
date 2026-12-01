@@ -1,5 +1,6 @@
 import { hashKey } from '@/lib/api/key-helpers';
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveClientIp, UNKNOWN_CLIENT_IP } from '@/lib/request-ip';
 import { db } from '@/lib/db';
 import { agentCompanyScope } from '@/lib/agent-access';
 import { executeCompanyAIChat } from '@/lib/multi-tenant-ai/service';
@@ -532,12 +533,11 @@ async function handleExecute(
 
   // 2b. IP allowlist enforcement (fail closed when allowlist is configured)
   const ipAllowlist: string[] = JSON.parse(keyRecord.ipAllowlist || '[]');
-  const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
-  const clientIp = trustProxy
-    ? request.headers.get('x-real-ip')?.trim() ||
-      request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() ||
-      ''
-    : request.headers.get('x-real-ip')?.trim() || '';
+  // When an IP allowlist is configured, the address that is checked must be one
+  // we trust. Without a trusted proxy the resolver returns 'unknown', which
+  // fails the allowlist check rather than matching an attacker-supplied header.
+  const resolvedClientIp = resolveClientIp(request);
+  const clientIp = resolvedClientIp === UNKNOWN_CLIENT_IP ? '' : resolvedClientIp;
   if (ipAllowlist.length > 0 && (!clientIp || !isIpAllowed(clientIp, ipAllowlist))) {
     return NextResponse.json({ error: 'IP not in allowlist' }, { status: 403 });
   }
@@ -621,7 +621,7 @@ async function handleExecute(
         action: 'tenant_gateway.protection_blocked',
         resource: 'CompanyApiKey',
         details: JSON.stringify({ companyId: company.id, keyId: keyRecord.id, reason: protectionResult.reason }),
-        ipAddress: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown',
+        ipAddress: resolveClientIp(request),
       },
     });
 
@@ -648,7 +648,7 @@ async function handleExecute(
         action: 'tenant_gateway.payment_guard_blocked',
         resource: 'CompanyApiKey',
         details: JSON.stringify({ companyId: company.id, keyId: keyRecord.id, apiName: paymentResult.apiName, reason: paymentResult.reason }),
-        ipAddress: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown',
+        ipAddress: resolveClientIp(request),
       },
     });
 
@@ -985,7 +985,7 @@ async function handleExecute(
       action: 'task.execute.success',
       resource: agentId ? 'Agent' : 'Workflow',
       details: JSON.stringify({ companyId: company.id, agentId, workflowId, durationMs: elapsed }),
-      ipAddress: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown',
+      ipAddress: resolveClientIp(request),
     },
   });
 

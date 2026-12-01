@@ -1,5 +1,6 @@
 import { readMailAccount } from '@/lib/email/account-credentials';
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveClientIp } from '@/lib/request-ip';
 import { db } from '@/lib/db';
 import { SMTPEmailService } from '@/lib/email/smtp';
 import type { SMTPConfig, EmailMessage } from '@/lib/email/types';
@@ -174,7 +175,9 @@ function escapeHtml(value: string): string {
 // ─── Handler ─────────────────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest) {
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+  // Previously took the LEFTMOST x-forwarded-for entry with no TRUST_PROXY
+  // gate — the one value the caller writes. Delegated to the canonical resolver.
+  const ip = resolveClientIp(request);
   if (rateLimited(ip)) {
     return NextResponse.json(
       { ok: false, message: 'Too many messages from this address. Please try again in a few minutes.' },

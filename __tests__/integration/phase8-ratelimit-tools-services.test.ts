@@ -17,7 +17,7 @@ describe('Phase 8 — rate limiters, tool approval loop, and proxy IP hardening'
   it('handles limit <= 0 without NaN resetAt across both security and v1 rate limiters', async () => {
     const { checkLimit, peekLimit, resetLimit } = await import('@/lib/security/rate-limiter');
     const { checkRateLimit: checkV1Limit, _resetRateLimiterForTests } = await import('@/lib/api/rate-limit');
-    _resetRateLimiterForTests();
+    await _resetRateLimiterForTests('key-zero');
 
     const zeroSec = await checkLimit('phase8:zero', 0, 60_000);
     expect(zeroSec.allowed).toBe(false);
@@ -29,7 +29,7 @@ describe('Phase 8 — rate limiters, tool approval loop, and proxy IP hardening'
     expect(Number.isFinite(zeroPeek.resetAt)).toBe(true);
     await resetLimit('phase8:zero');
 
-    const zeroV1 = checkV1Limit('key-zero', 0);
+    const zeroV1 = await checkV1Limit('key-zero', 0);
     expect(zeroV1.allowed).toBe(false);
     expect(zeroV1.remaining).toBe(0);
   });

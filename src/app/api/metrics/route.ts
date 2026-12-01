@@ -13,6 +13,52 @@ const metricUpdateSchema = z.object({
 });
 
 // GET /api/metrics — query metrics with optional aggregation
+/**
+ * Parse a `labels` query parameter into one `contains` predicate per label.
+ *
+ * `labels` is stored as serialized JSON in a TEXT column, so matching is a
+ * substring check. That has a real limitation and it is handled explicitly rather
+ * than left to chance:
+ *
+ *  - the needle is `"key":"value"`, which is exactly how JSON.stringify emits a
+ *    pair, so an ordinary value matches;
+ *  - a value containing a double quote cannot be expressed as a safe substring and
+ *    is REJECTED with a 400 instead of silently matching nothing (the old
+ *    behaviour) or over-matching;
+ *  - `"` and `\` are the only characters that can break the pair encoding.
+ *
+ * Returns predicates rather than a single filter so the caller can AND them; that
+ * is what the previous implementation got wrong.
+ */
+export function parseLabelFilters(
+  raw: string,
+): { ok: true; predicates: { labels: { contains: string } }[] } | { ok: false; error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: 'Invalid labels JSON' };
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'labels must be a JSON object of key/value pairs' };
+  }
+  const predicates: { labels: { contains: string } }[] = [];
+  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+      return { ok: false, error: `label "${key}" must be a string, number or boolean` };
+    }
+    const text = String(value);
+    if (/["\\]/.test(text) || /["\\]/.test(key)) {
+      return {
+        ok: false,
+        error: `label "${key}" contains a quote or backslash, which cannot be matched safely`,
+      };
+    }
+    predicates.push({ labels: { contains: `"${key}":"${text}"` } });
+  }
+  return { ok: true, predicates };
+}
+
 export async function GET(request: NextRequest) {
   try {
     await requireAuth();
@@ -35,13 +81,19 @@ export async function GET(request: NextRequest) {
     }
 
     if (labels) {
-      try {
-        const labelFilters = JSON.parse(labels);
-        for (const [key, value] of Object.entries(labelFilters)) {
-          where.labels = { contains: `"${key}":"${value}"` };
-        }
-      } catch {
-        return NextResponse.json({ error: 'Invalid labels JSON' }, { status: 400 });
+      const parsed = parseLabelFilters(labels);
+      if (!parsed.ok) {
+        return NextResponse.json({ error: parsed.error }, { status: 400 });
+      }
+      // One predicate per label, ANDed. The previous loop ASSIGNED `where.labels`
+      // on each iteration, so only the last label was ever applied: a request for
+      // {env:prod, region:eu} returned prod from every region, with a 200. A
+      // filter that silently drops a predicate is worse than one that errors,
+      // because the dashboard looks authoritative.
+      if (parsed.predicates.length === 1) {
+        where.labels = parsed.predicates[0].labels;
+      } else if (parsed.predicates.length > 1) {
+        where.AND = parsed.predicates;
       }
     }
 

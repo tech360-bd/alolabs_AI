@@ -10,13 +10,32 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ssrf = vi.hoisted(() => ({ allowed: true, reason: 'private address' }));
 
-vi.mock('@/lib/webhooks/ssrf-guard', () => ({
+vi.mock('@/lib/security/ssrf', () => ({
   // robots.txt is fetched from every host as part of normal discovery; only the
   // page destination is what this test blocks.
   checkSsrf: async (url: string) =>
     url.endsWith('/robots.txt')
       ? { allowed: true }
       : { allowed: ssrf.allowed, ...(ssrf.allowed ? {} : { reason: ssrf.reason }) },
+  // The module under test now dials through the pinned fetcher rather than the
+  // global `fetch`, because check-then-fetch let a DNS rebind swap the address
+  // between the guard and the connection. The stub below reproduces the real
+  // function's observable contract — honour `maxRedirects`, report the final URL
+  // — while still letting a test control the bytes returned.
+  fetchWithPinnedDns: async (
+    url: string,
+    options: { headers?: Record<string, string>; timeoutMs?: number; maxRedirects?: number } = {},
+  ) => {
+    const res = await fetchImpl(url, options);
+    const body = await res.text();
+    return {
+      status: res.status,
+      headers: res.headers,
+      body,
+      finalUrl: url,
+      pinned: '203.0.113.10',
+    };
+  },
 }));
 
 import {
@@ -57,6 +76,11 @@ type FetchCall = { url: string; redirect?: string };
 const calls: FetchCall[] = [];
 let pageResponse: () => Response = () => new Response(HTML, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
 let robotsResponse: () => Response = () => new Response('', { status: 404 });
+/** Stands in for the network layer that the pinned fetcher would use. */
+let fetchImpl: (
+  url: string,
+  init?: { headers?: Record<string, string>; timeoutMs?: number; maxRedirects?: number },
+) => Promise<Response> = async () => new Response('', { status: 500 });
 
 beforeEach(() => {
   calls.length = 0;
@@ -64,12 +88,11 @@ beforeEach(() => {
   _resetResearchCacheForTests();
   robotsResponse = () => new Response('', { status: 404 });
   pageResponse = () => new Response(HTML, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
-  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
-    const url = input.toString();
-    calls.push({ url, redirect: init?.redirect });
+  fetchImpl = async (url: string) => {
+    calls.push({ url, redirect: 'manual' });
     if (url.endsWith('/robots.txt')) return robotsResponse();
     return pageResponse();
-  });
+  };
 });
 
 describe('validateResearchUrl', () => {
@@ -150,8 +173,7 @@ describe('analyzePublicPage', () => {
 
   it('re-checks SSRF on redirect and records the final URL', async () => {
     let first = true;
-    vi.stubGlobal('fetch', async (input: string | URL) => {
-      const url = input.toString();
+    fetchImpl = async (url: string) => {
       calls.push({ url });
       if (url.endsWith('/robots.txt')) return new Response('', { status: 404 });
       if (first) {
@@ -159,7 +181,7 @@ describe('analyzePublicPage', () => {
         return new Response(null, { status: 302, headers: { location: 'https://www.alolabs.net/' } });
       }
       return new Response(HTML, { status: 200, headers: { 'content-type': 'text/html' } });
-    });
+    };
 
     const analysis = await analyzePublicPage('https://alolabs.net');
     expect(analysis.finalUrl).toBe('https://www.alolabs.net/');

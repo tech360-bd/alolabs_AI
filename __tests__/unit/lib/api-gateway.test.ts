@@ -89,38 +89,44 @@ describe('api-gateway', () => {
   });
 
   describe('checkRateLimit', () => {
-    it('should allow requests under the limit', () => {
-      expect(checkRateLimit('key-1', 10)).toBe(true);
+    // checkRateLimit() is async since it delegates to the distributed limiter.
+    // Reset the shared buckets so ordering between tests cannot leak state.
+    const keys = ['key-1', 'rate-limit-test-key', 'default-limit-key', 'reset-test-key', 'exact-limit-key'];
+    beforeEach(async () => {
+      const { resetLimit } = await import('@/lib/security/rate-limiter');
+      await Promise.all(keys.map((k) => resetLimit(`gateway:key:${k}`)));
     });
 
-    it('should block requests over the limit', () => {
+    it('should allow requests under the limit', async () => {
+      expect(await checkRateLimit('key-1', 10)).toBe(true);
+    });
+
+    it('should block requests over the limit', async () => {
       const key = 'rate-limit-test-key';
-      // Exhaust the limit
       for (let i = 0; i < 10; i++) {
-        checkRateLimit(key, 10);
+        await checkRateLimit(key, 10);
       }
-      // 11th request should be blocked
-      expect(checkRateLimit(key, 10)).toBe(false);
+      expect(await checkRateLimit(key, 10)).toBe(false);
     });
 
-    it('should use default limit of 1000', () => {
-      expect(checkRateLimit('default-limit-key')).toBe(true);
+    it('should use default limit of 1000', async () => {
+      expect(await checkRateLimit('default-limit-key')).toBe(true);
     });
 
-    it('should reset after the time window (simulated by using a new key)', () => {
+    it('should refuse everything after the limit is reached', async () => {
       const key = 'reset-test-key';
-      // Fill up
       for (let i = 0; i < 5; i++) {
-        checkRateLimit(key, 5);
+        await checkRateLimit(key, 5);
       }
-      expect(checkRateLimit(key, 5)).toBe(false);
+      expect(await checkRateLimit(key, 5)).toBe(false);
     });
 
-    it('should allow exactly the limit number of requests', () => {
+    it('should allow exactly the limit number of requests', async () => {
       const key = 'exact-limit-key';
       for (let i = 0; i < 3; i++) {
-        expect(checkRateLimit(key, 3)).toBe(true);
+        expect(await checkRateLimit(key, 3)).toBe(true);
       }
+      expect(await checkRateLimit(key, 3)).toBe(false);
     });
   });
 });

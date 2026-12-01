@@ -21,7 +21,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { checkSsrf } from '@/lib/webhooks/ssrf-guard';
+import { checkSsrf, fetchWithPinnedDns, type PinnedFetchResult } from '@/lib/security/ssrf';
 
 export const RESEARCH_USER_AGENT =
   'ALOLabsResearchBot/1.0 (+https://alolabs.net/research-bot; public analysis only)';
@@ -197,6 +197,21 @@ export function _resetResearchCacheForTests(): void {
   robotsCache.clear();
 }
 
+/**
+ * Adapt a pinned-fetch result back to a `Response` so the existing extraction
+ * code (which reads `response.body`, `.status`, `.headers`) keeps working.
+ *
+ * `Response` refuses a body for the null-body statuses, so those are passed
+ * through as null rather than with an empty string.
+ */
+function pinnedToResponse(result: PinnedFetchResult): Response {
+  const nullBody = [101, 204, 205, 304].includes(result.status);
+  return new Response(nullBody ? null : result.body, {
+    status: result.status,
+    headers: result.headers,
+  });
+}
+
 async function robotsAllows(target: URL): Promise<{ allowed: boolean; known: boolean; rule?: string }> {
   const key = target.origin;
   const cached = robotsCache.get(key);
@@ -208,13 +223,15 @@ async function robotsAllows(target: URL): Promise<{ allowed: boolean; known: boo
   const guard = await checkSsrf(robotsUrl);
   if (!guard.allowed) return { allowed: false, known: true, rule: `ssrf: ${guard.reason}` };
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.min(RESEARCH_TIMEOUT_MS, 5_000));
   try {
-    const response = await fetch(robotsUrl, {
+    // Pinned fetch: the address validated above is the address actually dialled,
+    // so a DNS rebind between the check and the connection cannot redirect the
+    // request to an internal host. `redirect: 'manual'` semantics are preserved
+    // because 3xx responses are returned rather than followed.
+    const response = await fetchWithPinnedDns(robotsUrl, {
       headers: { 'user-agent': RESEARCH_USER_AGENT, accept: 'text/plain' },
-      redirect: 'manual',
-      signal: controller.signal,
+      timeoutMs: Math.min(RESEARCH_TIMEOUT_MS, 5_000),
+      maxRedirects: 0,
     });
     // 404/410 means "no rules published"; that is an allow, not an error.
     if (response.status === 404 || response.status === 410) {
@@ -222,20 +239,20 @@ async function robotsAllows(target: URL): Promise<{ allowed: boolean; known: boo
       return { allowed: true, known: true };
     }
     // 401/403 (hidden robots) and 429/5xx are conservatively treated as disallow.
-    if (!response.ok) {
+    if (response.status < 200 || response.status >= 300) {
       const allowed = false;
       robotsCache.set(key, { allowed, fetchedAt: Date.now(), rule: `robots http ${response.status}` });
       return { allowed, known: true, rule: `robots http ${response.status}` };
     }
-    const text = (await response.text()).slice(0, 100_000);
+    const text = response.body.slice(0, 100_000);
     const verdict = parseRobotsForPath(text, `${target.pathname}${target.search}`);
     robotsCache.set(key, { allowed: verdict.allowed, fetchedAt: Date.now(), rule: verdict.rule });
     return { allowed: verdict.allowed, known: true, rule: verdict.rule };
   } catch {
     return { allowed: false, known: false, rule: 'robots.txt unreachable' };
-  } finally {
-    clearTimeout(timer);
   }
+  // No explicit timer: fetchWithPinnedDns() owns its own deadline and aborts
+  // the request when it expires, so there is nothing here to clear.
 }
 
 // ─── HTML extraction ─────────────────────────────────────────────────────────
@@ -526,25 +543,24 @@ export async function analyzePublicPage(
       throw new Error(`Blocked by network safety policy: ${guard.reason ?? 'unsafe destination'}`);
     }
 
-    const controller = new AbortController();
     const remaining = Math.max(500, deadline - Date.now());
-    const timer = setTimeout(() => controller.abort(), remaining);
     const hopStart = Date.now();
-    try {
-      response = await fetch(target.toString(), {
-        method: 'GET',
-        redirect: 'manual',
-        headers: {
-          'user-agent': RESEARCH_USER_AGENT,
-          accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
-          'accept-language': 'en',
-        },
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-      fetchMs += Date.now() - hopStart;
-    }
+    // Pinned hop: this loop re-validates every redirect itself, so the fetch is
+    // told not to follow any (maxRedirects: 0) and the 3xx is returned to the
+    // code below. Pinning means the address checkSsrf() just vetted is the
+    // address connected to, closing the rebind window between check and connect.
+    const hop = await fetchWithPinnedDns(target.toString(), {
+      method: 'GET',
+      headers: {
+        'user-agent': RESEARCH_USER_AGENT,
+        accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
+        'accept-language': 'en',
+      },
+      timeoutMs: remaining,
+      maxRedirects: 0,
+    });
+    fetchMs += Date.now() - hopStart;
+    response = pinnedToResponse(hop);
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');

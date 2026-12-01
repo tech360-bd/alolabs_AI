@@ -65,6 +65,12 @@ describe('Phase 3 integration — multi-company platform keys, agents/execute sc
         purpose: 'Test execution authorization',
         companyId: companyAId,
         status: 'active',
+        // Autonomy is now enforced on this route (src/lib/governance/autonomy.ts):
+        // an agent with no configured level defaults to OBSERVE and may not execute.
+        // This test is about API-key SCOPE and session ROLE, so the agent is given a
+        // level that permits execution; otherwise it would assert on the autonomy
+        // gate instead of the authorization it was written to check.
+        autonomyLevel: 3,
       },
     });
     agentAId = agentA.agentId;
