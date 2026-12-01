@@ -405,6 +405,9 @@ export async function fetchWithPinnedDns(
     let response: Awaited<ReturnType<typeof undiciFetch>> | undefined;
     let connectedTo = candidates[0];
     let lastConnectError: unknown;
+    // The agent that owns the live response. It must outlive the body read but
+    // must not leak once the body is consumed.
+    let liveAgent: Agent | undefined;
 
     try {
       for (const candidate of candidates) {
@@ -419,6 +422,7 @@ export async function fetchWithPinnedDns(
             dispatcher: agent,
           });
           connectedTo = candidate;
+          liveAgent = agent;
           break;
         } catch (error) {
           lastConnectError = error;
@@ -436,7 +440,11 @@ export async function fetchWithPinnedDns(
             'UND_ERR_SOCKET',
           ];
           if (!retryableCodes.includes(cause?.code ?? '')) throw error;
-        } finally {
+          // Only the failing attempt is torn down here. A successful one keeps
+          // its agent alive until the response body has been read: destroying it
+          // on headers is enough to fail the body with UND_ERR_DESTROYED
+          // ("The client is destroyed"), which is exactly what happened when the
+          // research path fetched robots.txt.
           await agent.destroy().catch(() => undefined);
         }
       }
@@ -459,6 +467,7 @@ export async function fetchWithPinnedDns(
         if (!location) {
           throw new SsrfError(`Redirect ${response.status} with no Location header.`, 'bad_redirect');
         }
+        await liveAgent?.destroy().catch(() => undefined);
         if (hop === maxRedirects) {
           throw new SsrfError('Too many redirects.', 'too_many_redirects');
         }
@@ -466,14 +475,20 @@ export async function fetchWithPinnedDns(
         continue;
       }
 
-      const body = await readCappedBody(response, options.method ?? 'GET');
-      return {
-        status: response.status,
-        headers: response.headers as unknown as Headers,
-        body,
-        finalUrl: target.url.toString(),
-        pinned: connectedTo,
-      };
+      try {
+        const body = await readCappedBody(response, options.method ?? 'GET');
+        return {
+          status: response.status,
+          headers: response.headers as unknown as Headers,
+          body,
+          finalUrl: target.url.toString(),
+          pinned: connectedTo,
+        };
+      } finally {
+        // Body fully read (or the read threw): the pinned socket is no longer
+        // needed. Destroying earlier than this kills the body mid-stream.
+        await liveAgent?.destroy().catch(() => undefined);
+      }
     } finally {
       clearTimeout(timer);
     }

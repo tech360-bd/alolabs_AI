@@ -34,6 +34,13 @@ beforeAll(async () => {
       res.end();
       return;
     }
+    if (req.url === '/large') {
+      // 512 KiB: comfortably more than one TCP segment, so the body cannot be
+      // delivered before the headers are returned.
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('A'.repeat(512 * 1024));
+      return;
+    }
     if (req.url === '/redirect-to-metadata') {
       // A redirect pointing at a blocked address must not be followed.
       res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' });
@@ -121,6 +128,24 @@ describe('fetchWithPinnedDns: the pinned socket actually connects', () => {
         maxRedirects: 2,
       }),
     ).rejects.toThrow(SsrfError);
+  });
+
+  it('reads a response body that is larger than one socket read', async () => {
+    // Regression: the pinned agent was destroyed as soon as the response
+    // headers arrived, so the body read failed with UND_ERR_DESTROYED ("The
+    // client is destroyed"). The existing tests only ever read tiny bodies and
+    // inspected `status`, so nothing caught it — in production it surfaced as
+    // robots.txt being unreadable, which silently downgraded every research
+    // analysis to status 0 / restricted.
+    const result = await fetchWithPinnedDns(`http://127.0.0.1:${port}/large`, {
+      allowHttp: true,
+      allowHostnames: ['127.0.0.1'],
+      timeoutMs: 5000,
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body.length).toBe(512 * 1024);
+    expect(result.body).toMatch(/^A+$/);
   });
 
   it('still refuses a blocked literal before opening a socket', async () => {
