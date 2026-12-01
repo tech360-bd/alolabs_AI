@@ -179,8 +179,28 @@ export async function resolveSafeTarget(
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
 
   if (isAllowedHostname(host, options)) {
-    const literal = net.isIP(host) ? [host] : [];
-    return { url: parsed, addresses: literal, pinned: literal[0] ?? host };
+    // An allowlisted hostname skips the block-list check, but the socket still
+    // has to be pinned to a real address: handing the pin a name would make the
+    // pinned lookup return a hostname where an IP is required, and the connect
+    // would fail with ERR_INVALID_IP_ADDRESS. Resolve it and pin an answer; an
+    // allowlisted name that does not resolve is still an error.
+    if (net.isIP(host)) {
+      return { url: parsed, addresses: [host], pinned: host };
+    }
+    let allowedRecords: { address: string; family: number }[];
+    try {
+      allowedRecords = await dns.lookup(host, { all: true, verbatim: true });
+    } catch {
+      throw new SsrfError(`DNS resolution failed for '${host}'.`, 'dns_failure');
+    }
+    if (allowedRecords.length === 0) {
+      throw new SsrfError(`DNS returned no records for '${host}'.`, 'dns_empty');
+    }
+    return {
+      url: parsed,
+      addresses: allowedRecords.map((record) => record.address),
+      pinned: allowedRecords[0].address,
+    };
   }
 
   const literal = net.isIP(host) ? host : null;
@@ -310,8 +330,22 @@ function pinnedAgent(pinnedAddress: string, hostname: string): Agent {
       // `servername` preserves TLS SNI for the original hostname, so the
       // certificate is still verified against the name the caller asked for.
       servername: net.isIP(hostname) ? undefined : hostname,
-      lookup: (_hostname, _options, callback) => {
-        // undici expects the Node lookup callback shape: (err, address, family).
+      lookup: (_lookupHostname, options, callback) => {
+        // Node's net/tls call this with `all: true` and expect an ARRAY of
+        // address records. Answering with the scalar (err, address, family)
+        // shape makes Node read `address.address` off a string, which yields
+        // `undefined` and fails the connection with ERR_INVALID_IP_ADDRESS
+        // before any packet is sent. Honour the flag the caller actually
+        // passed rather than assuming one shape.
+        if (options?.all) {
+          (
+            callback as unknown as (
+              err: Error | null,
+              addresses: { address: string; family: number }[],
+            ) => void
+          )(null, [{ address: pinnedAddress, family: family === 6 ? 6 : 4 }]);
+          return;
+        }
         (callback as unknown as (err: Error | null, address: string, family: number) => void)(
           null,
           pinnedAddress,
@@ -351,28 +385,64 @@ export async function fetchWithPinnedDns(
       ...(options.allowHostnames ? { allowHostnames: options.allowHostnames } : {}),
     });
     const hostname = target.url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    const agent = pinnedAgent(target.pinned, hostname);
+    // More than one validated address means the host is dual-stack (or has
+    // several A records). Trying the next candidate when the first address is
+    // unreachable is not a policy relaxation: every candidate already passed
+    // resolveSafeTarget(), and each connect below is pinned to exactly one of
+    // them. Giving up after `addresses[0]` instead makes a host whose AAAA
+    // answer is unroutable look like a total failure.
+    const candidates = Array.from(
+      new Set(target.addresses.length ? target.addresses : [target.pinned]),
+    );
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    if (options.signal) {
+      if (options.signal.aborted) controller.abort();
+      else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+
+    let response: Awaited<ReturnType<typeof undiciFetch>> | undefined;
+    let connectedTo = candidates[0];
+    let lastConnectError: unknown;
 
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      if (options.signal) {
-        if (options.signal.aborted) controller.abort();
-        else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+      for (const candidate of candidates) {
+        const agent = pinnedAgent(candidate, hostname);
+        try {
+          response = await undiciFetch(target.url.toString(), {
+            method: options.method ?? 'GET',
+            headers: options.headers,
+            body: options.body as never,
+            redirect: 'manual',
+            signal: controller.signal,
+            dispatcher: agent,
+          });
+          connectedTo = candidate;
+          break;
+        } catch (error) {
+          lastConnectError = error;
+          // A connect-phase failure means no peer ever answered, so trying the
+          // next vetted address is safe. An abort is the caller's deadline, and
+          // must not be retried.
+          if (controller.signal.aborted) throw error;
+          const cause = (error as { cause?: { code?: string } }).cause;
+          const retryableCodes = [
+            'ECONNREFUSED',
+            'EHOSTUNREACH',
+            'ENETUNREACH',
+            'ETIMEDOUT',
+            'UND_ERR_CONNECT_TIMEOUT',
+            'UND_ERR_SOCKET',
+          ];
+          if (!retryableCodes.includes(cause?.code ?? '')) throw error;
+        } finally {
+          await agent.destroy().catch(() => undefined);
+        }
       }
 
-      let response;
-      try {
-        response = await undiciFetch(target.url.toString(), {
-          method: options.method ?? 'GET',
-          headers: options.headers,
-          body: options.body as never,
-          redirect: 'manual',
-          signal: controller.signal,
-          dispatcher: agent,
-        });
-      } finally {
-        clearTimeout(timer);
+      if (!response) {
+        throw lastConnectError ?? new SsrfError('Connection failed.', 'connect_failed');
       }
 
       if (response.status >= 300 && response.status < 400) {
@@ -402,10 +472,10 @@ export async function fetchWithPinnedDns(
         headers: response.headers as unknown as Headers,
         body,
         finalUrl: target.url.toString(),
-        pinned: target.pinned,
+        pinned: connectedTo,
       };
     } finally {
-      await agent.destroy().catch(() => undefined);
+      clearTimeout(timer);
     }
   }
 
