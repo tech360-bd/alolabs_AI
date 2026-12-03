@@ -8,6 +8,7 @@ import { getAgentStateManager } from '@/lib/agent-runtime/state';
 import { getAgentHealthMonitor } from '@/lib/agent-runtime/health';
 import { getLifecycleManager } from '@/lib/agent-runtime/lifecycle';
 import { getEventBus, EventTypes } from '@/lib/event-bus';
+import { loadGovernanceState } from '@/lib/governance/emergency-state';
 
 interface RecoveryAttempt {
   id: string;
@@ -33,7 +34,9 @@ export class SelfHealingEngine {
   start(): void {
     if (this.monitorTimer) return;
     // Check every 30 seconds for unhealthy agents
-    this.monitorTimer = setInterval(() => this.checkAndRecover(), 30_000);
+    this.monitorTimer = setInterval(() => {
+      void this.checkAndRecover().catch((err) => console.error('[SelfHealing] monitor tick failed:', err));
+    }, 30_000);
   }
 
   stop(): void {
@@ -210,6 +213,21 @@ export class SelfHealingEngine {
   }
 
   private async checkAndRecover(): Promise<void> {
+    // Unattended recovery restarts and rolls back agents, which is exactly the
+    // kind of change a stop exists to prevent. It is paused while a global
+    // stop, read-only mode or a queue stop is engaged, and when the emergency
+    // state cannot be read (fail closed). Manual recovery through the
+    // supervisor tools is a separate, explicitly authorised path.
+    const emergency = await loadGovernanceState();
+    if (
+      emergency.source === 'unavailable' ||
+      emergency.globalStop ||
+      emergency.readOnly ||
+      emergency.queuesStopped
+    ) {
+      return;
+    }
+
     const monitor = getAgentHealthMonitor();
     const unhealthy = monitor.getUnhealthyAgents();
 

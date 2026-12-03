@@ -1,7 +1,15 @@
-import { dequeue } from '@/lib/job-queue';
+import { assertDispatchAllowed, dequeue, QueueStoppedError } from '@/lib/job-queue';
 import { mayOperateQueues } from '@/lib/access/queue';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { emergencyMutationResponse } from '@/lib/governance/http';
+
+function queueStoppedResponse(error: QueueStoppedError): NextResponse {
+  return NextResponse.json(
+    { error: { code: 'QUEUE_STOPPED', message: error.message } },
+    { status: 503, headers: { 'retry-after': '60' } },
+  );
+}
 
 // GET /api/queues/[id]/items — list queue items (filter by status)
 export async function GET(
@@ -88,6 +96,11 @@ export async function POST(
   const session = await verifySessionToken(token);
   if (!session) return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
   if (!mayOperateQueues(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  // Emergency controls: a global stop or read-only mode refuses the write; a
+  // queue stop refuses the dispatch. This route used to create the item
+  // directly, so `enqueue`'s gate did not apply to it.
+  const emergencyBlock = await emergencyMutationResponse(request.method);
+  if (emergencyBlock) return emergencyBlock;
   try {
     const { id } = await params;
     const body = await request.json();
@@ -104,6 +117,13 @@ export async function POST(
 
     if (!jobType || typeof jobType !== 'string') {
       return NextResponse.json({ error: 'jobType is required' }, { status: 400 });
+    }
+
+    try {
+      await assertDispatchAllowed(jobType);
+    } catch (error) {
+      if (error instanceof QueueStoppedError) return queueStoppedResponse(error);
+      throw error;
     }
 
     const item = await db.queueItem.create({
@@ -139,6 +159,9 @@ export async function PATCH(
   const session = await verifySessionToken(token);
   if (!session) return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
   if (!mayOperateQueues(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  // Emergency controls: say "stopped" instead of reporting an empty queue.
+  const emergencyBlock = await emergencyMutationResponse(request.method);
+  if (emergencyBlock) return emergencyBlock;
   try {
     const { id } = await params;
 
@@ -149,6 +172,13 @@ export async function PATCH(
 
     if (!queue.isActive) {
       return NextResponse.json({ error: 'Queue is not active' }, { status: 400 });
+    }
+
+    try {
+      await assertDispatchAllowed('');
+    } catch (error) {
+      if (error instanceof QueueStoppedError) return queueStoppedResponse(error);
+      throw error;
     }
 
     const updated = await dequeue(queue.name, { workerId: `api-${session.userId}` });

@@ -24,6 +24,8 @@ export type AccessViolationType =
   | 'privilege_escalation_denied'
   /** A client company API key used outside the public service plane. */
   | 'client_key_to_internal_denied'
+  /** An API key was presented while the emergency API-key block is engaged. */
+  | 'emergency_api_key_blocked'
   /** A response was blocked because it contained internal fields. */
   | 'internal_data_leak_blocked';
 
@@ -47,6 +49,7 @@ const SEVERITY: Record<AccessViolationType, 'medium' | 'high' | 'critical'> = {
   tenant_tampering_denied: 'high',
   privilege_escalation_denied: 'critical',
   client_key_to_internal_denied: 'high',
+  emergency_api_key_blocked: 'high',
   internal_data_leak_blocked: 'critical',
 };
 
@@ -57,6 +60,7 @@ const RISK: Record<AccessViolationType, number> = {
   tenant_tampering_denied: 85,
   privilege_escalation_denied: 95,
   client_key_to_internal_denied: 80,
+  emergency_api_key_blocked: 90,
   internal_data_leak_blocked: 100,
 };
 

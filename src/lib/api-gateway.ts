@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { db } from './db';
 import { checkLimit as checkDistributedLimit } from './security/rate-limiter';
+import { apiKeyBlockReason } from './v1-auth';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -76,6 +77,10 @@ export function generateHMAC(payload: string, secret: string): string {
  */
 export async function verifyApiKey(apiKey: string) {
   if (!apiKey || typeof apiKey !== 'string' || apiKey.trim().length < 8) {
+    return null;
+  }
+  // Emergency API-key block, or an unreadable emergency state: no key is valid.
+  if (await apiKeyBlockReason()) {
     return null;
   }
   const keyHash = hashApiKey(apiKey);

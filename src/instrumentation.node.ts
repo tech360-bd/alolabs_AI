@@ -63,7 +63,7 @@ function startWorker(): void {
   // Lazy Node-only imports — this module is also bundled for the edge
   // runtime, where Prisma/node:crypto must never be loaded.
   void (async () => {
-    const [{ db }, { processQueue, reclaimExpiredLeases }, { RUN_QUEUE, executeRun, expireStaleApprovals }, { executeWorkflowRun }, { dispatchAgentOSJob }, { ensureRouterSynced }, { dispatchVoiceJob }, { executeLeadFollowupRun }] = await Promise.all([
+    const [{ db }, { processQueue, reclaimExpiredLeases }, { RUN_QUEUE, executeRun, expireStaleApprovals }, { executeWorkflowRun }, { dispatchAgentOSJob }, { ensureRouterSynced }, { dispatchVoiceJob }, { executeLeadFollowupRun }, { loadGovernanceState }] = await Promise.all([
       import('@/lib/db'),
       import('@/lib/job-queue'),
       import('@/lib/runs'),
@@ -72,6 +72,7 @@ function startWorker(): void {
       import('@/lib/ai-router'),
       import('@/lib/voice/queue-worker'),
       import('@/lib/integrations/workflows/lead-followup'),
+      import('@/lib/governance/emergency-state'),
     ]);
 
     await recoverStaleJobs(db, reclaimExpiredLeases);
@@ -106,6 +107,13 @@ function startWorker(): void {
       if (polling) return; // do not overlap long-running batches
       polling = true;
       try {
+        // Emergency controls: while a global stop or queue stop is engaged the
+        // worker does nothing at all — no dispatch, no lease reclaim, no
+        // provider sync. `processQueue` is gated as well; this keeps the
+        // maintenance work from running during an incident.
+        const emergency = await loadGovernanceState();
+        if (emergency.source === 'unavailable' || emergency.globalStop || emergency.queuesStopped) return;
+
         if (Date.now() - lastReclaim > LEASE_RECLAIM_INTERVAL_MS) {
           lastReclaim = Date.now();
           await reclaimExpiredLeases(RUN_QUEUE).catch(() => undefined);
@@ -136,6 +144,10 @@ function startWorker(): void {
     // src/lib/voice/dialer.ts). Same claim/lease machinery, same worker.
     const pollVoiceQueue = async (): Promise<void> => {
       try {
+        // Same emergency gate as the AgentOS queue: no dialling during a stop.
+        const emergency = await loadGovernanceState();
+        if (emergency.source === 'unavailable' || emergency.globalStop || emergency.queuesStopped) return;
+
         await db.jobQueue.upsert({
           where: { name: 'voice' },
           update: { isActive: true },

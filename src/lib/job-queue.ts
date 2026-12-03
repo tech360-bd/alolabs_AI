@@ -23,9 +23,14 @@
  *    `payload` is preserved for audit and replay.
  *  - Cancellation: `cancelJob()` moves queued/processing jobs to `cancelled`;
  *    long-running handlers can poll `isJobCancelled()`.
+ *  - Emergency controls: a global stop or the queue stop refuses `enqueue()`
+ *    (throws `QueueStoppedError`) and makes `dequeue()` / `processQueue()`
+ *    claim nothing; the GPU stop does the same for GPU-class job types. An
+ *    unreadable emergency state is treated as a stop.
  */
 
 import { db } from '@/lib/db';
+import { isGpuJobType, loadGovernanceState } from './governance/emergency-state';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -128,6 +133,57 @@ export function defaultBackoffMs(attempt: number): number {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+/** Thrown by `enqueue()` when an emergency control refuses the dispatch. */
+export class QueueStoppedError extends Error {
+  readonly code = 'QUEUE_STOPPED';
+  constructor(message: string) {
+    super(message);
+    this.name = 'QueueStoppedError';
+  }
+}
+
+interface DispatchGate {
+  /** False when no job of any type may be dispatched. */
+  open: boolean;
+  /** False when GPU-class jobs may not be dispatched. */
+  gpuOpen: boolean;
+  reason: string;
+  gpuReason: string;
+}
+
+const CLOSED_GATE: DispatchGate = { open: false, gpuOpen: false, reason: '', gpuReason: '' };
+
+/**
+ * Read the emergency controls that govern job dispatch.
+ *
+ * Fails closed: an unreadable state closes the gate, because "the controls
+ * cannot be verified" must never be read as "nothing is stopped".
+ */
+async function readDispatchGate(): Promise<DispatchGate> {
+  const state = await loadGovernanceState();
+  if (state.source === 'unavailable') {
+    return {
+      ...CLOSED_GATE,
+      reason: 'Emergency controls could not be read; job dispatch is refused until governance state is readable.',
+      gpuReason: 'Emergency controls could not be read; job dispatch is refused until governance state is readable.',
+    };
+  }
+  const stopped = state.globalStop || state.queuesStopped;
+  const gpuStopped = stopped || state.gpuJobsStopped;
+  return {
+    open: !stopped,
+    gpuOpen: !gpuStopped,
+    reason: state.globalStop
+      ? 'A global emergency stop is active; job queues are stopped.'
+      : state.queuesStopped
+        ? 'Job queues are stopped by an emergency control.'
+        : '',
+    gpuReason: state.gpuJobsStopped
+      ? 'GPU jobs are stopped by an emergency control.'
+      : '',
+  };
+}
+
 function toQueueItemData(item: Record<string, unknown>): QueueItemData {
   return item as unknown as QueueItemData;
 }
@@ -174,12 +230,29 @@ async function claimJob(queueId: string, jobId: string, workerId: string, leaseM
  * Add a job to a queue. With `idempotencyKey`, a duplicate enqueue returns the
  * existing job (whatever its status) instead of creating a second one.
  */
+/**
+ * Emergency gate for every path that puts work into a queue or takes it out.
+ *
+ * `enqueue` / `dequeue` / `processQueue` call this themselves; operator API
+ * routes that create or re-queue items directly must call it too, so a stop
+ * cannot be bypassed by writing the row by hand. Throws `QueueStoppedError`.
+ */
+export async function assertDispatchAllowed(jobType: string): Promise<void> {
+  const gate = await readDispatchGate();
+  if (!gate.open) throw new QueueStoppedError(gate.reason);
+  if (!gate.gpuOpen && isGpuJobType(jobType)) throw new QueueStoppedError(gate.gpuReason);
+}
+
 export async function enqueue(
   queueName: string,
   jobType: string,
   payload: Record<string, unknown> | unknown[] | string | number | boolean | null,
   options?: EnqueueOptions,
 ): Promise<QueueItemData> {
+  // Emergency controls first: a stopped queue must not accept the job at all,
+  // not even as a row that a later poll would pick up.
+  await assertDispatchAllowed(jobType);
+
   const queueId = await ensureQueue(queueName, options?.maxRetries);
 
   if (options?.idempotencyKey) {
@@ -224,6 +297,10 @@ export async function dequeue(
   queueName: string,
   options: { workerId?: string; leaseMs?: number } = {},
 ): Promise<QueueItemData | null> {
+  // A stopped queue hands out nothing.
+  const gate = await readDispatchGate();
+  if (!gate.open) return null;
+
   const queue = await db.jobQueue.findUnique({ where: { name: queueName } });
   if (!queue) return null;
 
@@ -248,6 +325,8 @@ export async function dequeue(
       ],
     });
     if (!item) return null;
+    // GPU stop: leave GPU-class work queued rather than claiming it.
+    if (!gate.gpuOpen && isGpuJobType(item.jobType)) return null;
 
     if (await claimJob(queue.id, item.id, workerId, leaseMs)) {
       const updated = await db.queueItem.findFirst({ where: { id: item.id, status: 'processing', lockedBy: workerId } });
@@ -358,6 +437,11 @@ export async function isJobCancelled(jobId: string): Promise<boolean> {
  * state when attempts are exhausted). Call on worker start and periodically.
  */
 export async function reclaimExpiredLeases(queueName?: string, jobTypes?: readonly string[]): Promise<{ requeued: number; deadLettered: number }> {
+  // While queues are stopped nothing may be re-queued: a lease that expires
+  // during an incident stays claimed until an owner lifts the stop.
+  const gate = await readDispatchGate();
+  if (!gate.open) return { requeued: 0, deadLettered: 0 };
+
   const now = new Date();
   const queueFilter = queueName
     ? { queue: { name: queueName } }
@@ -413,6 +497,11 @@ export async function processQueue(
   options: ProcessOptions = {},
 ): Promise<JobResult[]> {
   if (options.jobTypes?.length === 0) return [];
+  // Emergency controls: a stopped queue is claimed by nobody. Returning an
+  // empty result (rather than throwing) keeps the worker poll loop quiet while
+  // a stop is engaged.
+  const gate = await readDispatchGate();
+  if (!gate.open) return [];
   const report = async (item: QueueItemData, result?: unknown) => {
     try { await options.onTransition?.(item, queueName, result); }
     catch { console.warn('[Queue] transition notification failed'); }
@@ -427,7 +516,7 @@ export async function processQueue(
   const results: JobResult[] = [];
   const concurrency = Math.max(1, queue.concurrency);
 
-  const jobs = await db.queueItem.findMany({
+  const candidates = await db.queueItem.findMany({
     where: {
       queueId: queue.id,
       ...(options.jobTypes && { jobType: { in: [...options.jobTypes] } }),
@@ -443,6 +532,8 @@ export async function processQueue(
     ],
     take: concurrency,
   });
+  // GPU stop: GPU-class jobs stay queued and are not claimed.
+  const jobs = gate.gpuOpen ? candidates : candidates.filter((job) => !isGpuJobType(job.jobType));
 
   await Promise.all(jobs.map(async (job) => {
     // Atomic compare-and-set prevents two workers/replicas (or overlapping
@@ -530,6 +621,8 @@ export async function retryDeadLetterJob(jobId: string): Promise<QueueItemData> 
   if (item.status !== 'failed') {
     throw new Error(`Job ${jobId} is not in the dead letter queue (status: ${item.status})`);
   }
+  // Retrying is dispatch: it must not revive work while queues are stopped.
+  await assertDispatchAllowed(item.jobType);
 
   const updated = await db.queueItem.update({
     where: { id: jobId },

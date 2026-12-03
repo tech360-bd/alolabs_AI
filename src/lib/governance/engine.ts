@@ -8,7 +8,8 @@
  * Resolution rules:
  *   - the effective risk is the *most severe* of the taxonomy baseline, the
  *     caller's declared risk and (for explicitly approval-gated requests) high;
- *   - emergency controls are evaluated before ordinary policy;
+ *   - emergency controls are evaluated before ordinary policy, and an
+ *     unreadable emergency state denies everything except safe reads;
  *   - among matched policies the most restrictive enforcement wins, so a
  *     lower-precedence level can never loosen a higher one;
  *   - a `require_approval` outcome is satisfied only by a *verified* approval
@@ -171,6 +172,18 @@ export function emergencyViolations(
       reason: 'Job queues are stopped; this dispatch cannot be accepted.',
     });
   }
+  if (state.apiKeysBlocked && request.credentialKind === 'api_key') {
+    violations.push({
+      policyId: 'EMERG-APIKEYS-BLOCKED',
+      reason: 'Company API keys are blocked platform-wide; this credential cannot be used until an owner lifts the control.',
+    });
+  }
+  if (state.gpuJobsStopped && (request.gpu === true || request.actionClass === 'media.generate')) {
+    violations.push({
+      policyId: 'EMERG-GPU-STOP',
+      reason: 'GPU jobs are stopped platform-wide; this workload cannot be started.',
+    });
+  }
   return violations;
 }
 
@@ -212,10 +225,13 @@ export function evaluateGovernance(request: GovernanceRequest, options: Evaluate
   }
 
   // 2. Degraded state: the emergency flags could not be read.
-  if (state.source === 'unavailable' && RISK_ORDER[risk] >= RISK_ORDER.high) {
+  //    Fail closed for everything that is not a safe read. A stop that cannot
+  //    be verified must not be assumed to be off, and "it is only a draft /
+  //    a dispatch / an external call" is not a reason to keep executing.
+  if (state.source === 'unavailable' && (RISK_ORDER[risk] >= RISK_ORDER.high || !ACTION_CLASSES[request.actionClass]?.safeRead)) {
     record(
       { id: 'EMERG-STATE-UNVERIFIED', version: '1.0.0', level: 'platform_security', severity: 'critical', enforcement: 'deny' },
-      'Emergency controls could not be verified for a high-impact action. Execution is blocked until governance state is readable.',
+      'Emergency controls could not be verified. Execution is blocked until governance state is readable.',
     );
   }
 
@@ -307,6 +323,8 @@ export function evaluateGovernance(request: GovernanceRequest, options: Evaluate
       paidDisabled: state.paidDisabled,
       externalCommsStopped: state.externalCommsStopped,
       queuesStopped: state.queuesStopped,
+      apiKeysBlocked: state.apiKeysBlocked,
+      gpuJobsStopped: state.gpuJobsStopped,
       source: state.source,
     },
     evaluatedAt: now,

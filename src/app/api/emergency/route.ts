@@ -1,19 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireRole } from '@/lib/api-auth'
-import { resetGovernanceStateCache } from '@/lib/governance/runtime';
+import { resolveClientIp, UNKNOWN_CLIENT_IP } from '@/lib/request-ip'
+import { readEnabled } from '@/lib/governance/emergency-state'
+import {
+  EMERGENCY_CONTROLS,
+  EmergencyControlError,
+  MIN_LIFT_REASON_LENGTH,
+  setAllEmergencyControls,
+  setEmergencyControl,
+} from '@/lib/governance/emergency'
 
-const EMERGENCY_KEYS = [
-  { key: 'emergency_stop_communication', label: 'Stop All External Communication' },
-  { key: 'emergency_stop_gpu', label: 'Stop All GPU Jobs' },
-  { key: 'emergency_disable_paid', label: 'Disable Paid Services' },
-  { key: 'emergency_readonly', label: 'Activate Read-Only Mode' },
-  { key: 'emergency_revoke_sessions', label: 'Revoke All Active Sessions' },
-  { key: 'emergency_stop_queues', label: 'Stop All Job Queues' },
-  { key: 'emergency_block_apikeys', label: 'Block All Company API Keys' },
-  { key: 'emergency_global_stop', label: 'Global Emergency Stop' },
-]
-
+/**
+ * Emergency control console.
+ *
+ * GET  — any administrator may look at the state of the controls.
+ * POST — only the platform owner (`super_admin`) may engage or lift one, and
+ *        lifting requires a reason. Both rules are enforced in
+ *        `@/lib/governance/emergency`, which also performs the real side
+ *        effects (session revocation, job cancellation) and writes the audit
+ *        trail; this route only authenticates and shapes the response.
+ */
 export async function GET(request: NextRequest) {
   try {
     await requireRole('super_admin', 'admin');
@@ -22,11 +29,12 @@ export async function GET(request: NextRequest) {
     })
     const stateMap: Record<string, { enabled: boolean; updatedAt: string | null }> = {}
     for (const s of settings) {
-      try {
-        const parsed = JSON.parse(s.value)
-        stateMap[s.key] = { enabled: !!parsed.enabled, updatedAt: s.updatedAt?.toISOString() ?? null }
-      } catch {
-        stateMap[s.key] = { enabled: s.value === 'true', updatedAt: s.updatedAt?.toISOString() ?? null }
+      stateMap[s.key] = {
+        // Both historical value shapes are understood (`{enabled}`, `{active}`,
+        // `"true"`); a row that cannot be read is reported as off rather than
+        // crashing the console.
+        enabled: readEnabled(s.value),
+        updatedAt: s.updatedAt?.toISOString() ?? null,
       }
     }
 
@@ -37,14 +45,19 @@ export async function GET(request: NextRequest) {
       take: 20,
     })
 
-    const toggles = EMERGENCY_KEYS.map((item) => ({
-      ...item,
-      enabled: stateMap[item.key]?.enabled ?? false,
-      updatedAt: stateMap[item.key]?.updatedAt ?? null,
+    const toggles = EMERGENCY_CONTROLS.map((control) => ({
+      key: control.key,
+      label: control.label,
+      enforces: control.enforces,
+      ownerOnly: true,
+      enabled: stateMap[control.key]?.enabled ?? false,
+      updatedAt: stateMap[control.key]?.updatedAt ?? null,
     }))
 
     return NextResponse.json({
       toggles,
+      ownerRole: 'super_admin',
+      liftReasonMinLength: MIN_LIFT_REASON_LENGTH,
       activity: recentLogs.map((l) => ({
         id: l.id,
         level: l.level,
@@ -64,35 +77,49 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await requireRole('super_admin', 'admin');
-    const body = await request.json()
-    const { action, enabled } = body as { action: string; enabled: boolean }
+    const user = await requireRole('super_admin');
+    const body = await request.json() as { action?: unknown; enabled?: unknown; reason?: unknown }
 
-    if (!EMERGENCY_KEYS.find((k) => k.key === action)) {
-      return NextResponse.json({ error: 'Unknown emergency action' }, { status: 400 })
+    const action = typeof body.action === 'string' ? body.action : '';
+    const enabled = body.enabled === true;
+    const reason = typeof body.reason === 'string' ? body.reason : null;
+    if (!action) {
+      return NextResponse.json({ error: 'action is required', code: 'UNKNOWN_CONTROL' }, { status: 400 });
     }
 
-    const value = JSON.stringify({ enabled })
-    await db.settings.upsert({
-      where: { key: action },
-      update: { value, type: 'json', updatedAt: new Date() },
-      create: { key: action, value, type: 'json' },
+    const clientIp = resolveClientIp(request);
+    const actor = {
+      userId: user.userId,
+      role: user.role,
+      name: user.name,
+      ipAddress: clientIp !== UNKNOWN_CLIENT_IP ? clientIp : null,
+      requestId: request.headers.get('x-request-id'),
+    };
+
+    if (action === 'all') {
+      const results = await setAllEmergencyControls({ enabled, reason, actor });
+      return NextResponse.json({
+        success: true,
+        action,
+        enabled,
+        results: results.map((result) => ({ control: result.control, key: result.key, effects: result.effects })),
+      });
+    }
+
+    const result = await setEmergencyControl({ control: action, enabled, reason, actor });
+    return NextResponse.json({
+      success: true,
+      action,
+      enabled: result.enabled,
+      control: result.control,
+      key: result.key,
+      changedAt: result.changedAt,
+      effects: result.effects,
     })
-
-    await db.serverLog.create({
-      data: {
-        level: enabled ? 'error' : 'info',
-        message: `emergency: ${action} ${enabled ? 'ACTIVATED' : 'DEACTIVATED'}`,
-        metadata: JSON.stringify({ action, enabled }),
-      },
-    })
-
-    // An emergency toggle must take effect immediately, not after the
-    // governance state cache expires.
-    resetGovernanceStateCache()
-
-    return NextResponse.json({ success: true, action, enabled })
   } catch (error) {
+    if (error instanceof EmergencyControlError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
     if (error instanceof Error && (error.message === 'Unauthorized' || error.message === 'Forbidden')) {
       return NextResponse.json({ error: error.message === 'Forbidden' ? 'Forbidden' : 'Unauthorized' }, { status: error.message === 'Forbidden' ? 403 : 401 });
     }

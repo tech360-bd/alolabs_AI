@@ -1,13 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
 import { requireRole } from '@/lib/api-auth';
-import { resetGovernanceStateCache } from '@/lib/governance/runtime';
+import { resolveClientIp, UNKNOWN_CLIENT_IP } from '@/lib/request-ip';
+import {
+  EmergencyControlError,
+  setAllEmergencyControls,
+  setEmergencyControl,
+} from '@/lib/governance/emergency';
 
+/**
+ * Legacy emergency console (`POST /api/emergency/action`).
+ *
+ * Kept for callers written against the older action names. It is a thin
+ * adapter over `@/lib/governance/emergency`, so it inherits the owner-only
+ * rule, the reason requirement when lifting, the real side effects and the
+ * audit trail. `stop_all` now engages every control — including the global
+ * stop, which the previous implementation never set — instead of writing seven
+ * flags nothing enforced.
+ */
 export async function POST(request: NextRequest) {
   try {
     const user = await requireRole('super_admin');
     const body = await request.json();
-    const { action, activate } = body;
+    const { action, activate, reason } = body as {
+      action?: unknown;
+      activate?: unknown;
+      reason?: unknown;
+    };
 
     const validActions = [
       'stop_all_communication', 'stop_gpu_jobs', 'disable_paid_services',
@@ -15,68 +33,54 @@ export async function POST(request: NextRequest) {
       'stop_all',
     ];
 
-    if (!action || !validActions.includes(action)) {
+    if (typeof action !== 'string' || !validActions.includes(action)) {
       return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
     }
 
+    const clientIp = resolveClientIp(request);
+    const actor = {
+      userId: user.userId,
+      role: user.role,
+      name: user.name,
+      ipAddress: clientIp !== UNKNOWN_CLIENT_IP ? clientIp : null,
+      requestId: request.headers.get('x-request-id'),
+    };
+    const liftReason = typeof reason === 'string' ? reason : null;
+
     if (action === 'stop_all') {
-      const keys = [
-        'emergency:stop_all_communication', 'emergency:stop_gpu_jobs', 'emergency:disable_paid_services',
-        'emergency:read_only_mode', 'emergency:revoke_sessions', 'emergency:stop_queues', 'emergency:block_api_keys',
-      ];
-      for (const k of keys) {
-        await db.settings.upsert({
-          where: { key: k },
-          update: { value: JSON.stringify({ active: true, activatedAt: new Date().toISOString(), activatedBy: user.name }) },
-          create: { key: k, value: JSON.stringify({ active: true, activatedAt: new Date().toISOString(), activatedBy: user.name }), type: 'json' },
-        });
-      }
-      // Log
-      await db.settings.create({
-        data: {
-          key: `emergency_log:${Date.now()}`,
-          value: JSON.stringify({ action: 'EMERGENCY STOP ALL', activated: true, by: user.name, at: new Date().toISOString() }),
-          type: 'json',
-        },
+      // `activate` was ignored by the old route (it always engaged). Explicit
+      // `false` now lifts every control, which requires a reason.
+      const enabled = activate !== false;
+      const results = await setAllEmergencyControls({ enabled, reason: liftReason, actor });
+      return NextResponse.json({
+        success: true,
+        action,
+        active: enabled,
+        message: enabled ? 'All emergency stops activated' : 'All emergency stops lifted',
+        results: results.map((result) => ({ control: result.control, key: result.key, effects: result.effects })),
       });
-      resetGovernanceStateCache();
-      return NextResponse.json({ success: true, message: 'All emergency stops activated' });
     }
 
-    const key = `emergency:${action}`;
-    const value = JSON.stringify({
-      active: !!activate,
-      activatedAt: activate ? new Date().toISOString() : null,
-      activatedBy: activate ? user.name : null,
+    const result = await setEmergencyControl({
+      control: action,
+      enabled: activate === true,
+      reason: liftReason,
+      actor,
     });
 
-    await db.settings.upsert({
-      where: { key },
-      update: { value },
-      create: { key, value, type: 'json' },
+    return NextResponse.json({
+      success: true,
+      action,
+      active: result.enabled,
+      control: result.control,
+      key: result.key,
+      changedAt: result.changedAt,
+      effects: result.effects,
     });
-
-    await db.settings.create({
-      data: {
-        key: `emergency_log:${Date.now()}`,
-        value: JSON.stringify({ action, activated: !!activate, by: user.name, at: new Date().toISOString() }),
-        type: 'json',
-      },
-    });
-
-    await db.auditLog.create({
-      data: {
-        userId: user.userId,
-        action: activate ? 'emergency_activate' : 'emergency_deactivate',
-        resource: 'emergency',
-        details: JSON.stringify({ action }),
-      },
-    });
-
-    resetGovernanceStateCache();
-
-    return NextResponse.json({ success: true, action, active: !!activate });
   } catch (error: unknown) {
+    if (error instanceof EmergencyControlError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
     if (error instanceof Error && error.message === 'Unauthorized') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }

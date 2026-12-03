@@ -5,6 +5,7 @@ import { getWhatsAppClient } from '@/lib/whatsapp/config';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { verifySessionToken } from '@/lib/auth';
+import { emergencyMutationResponse } from '@/lib/governance/http';
 import type { WhatsAppTemplate } from '@/lib/whatsapp/types';
 
 async function getHeaderStore(request: NextRequest) {
@@ -29,6 +30,11 @@ export async function POST(request: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    // Emergency controls: this is an outbound message, so the communication
+    // stop applies as well as a global stop or read-only mode.
+    const emergencyBlock = await emergencyMutationResponse(request.method, { kind: 'outbound' });
+    if (emergencyBlock) return emergencyBlock;
 
     const body = (await request.json()) as {
       to: string;

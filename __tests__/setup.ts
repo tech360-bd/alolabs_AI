@@ -1,6 +1,17 @@
 import '@testing-library/jest-dom/vitest';
 import { guardFetchAgainstPaidHosts, paidServicesSkipped } from './helpers/paid-services';
 
+// The emergency-governance state cache is deliberately process-wide (see
+// src/lib/governance/emergency-state.ts): every module graph inside one server
+// process has to see the same answer, so the cache lives on `globalThis`.
+// That means `vi.resetModules()` no longer gives a test a clean cache, and a
+// suite using fake timers would otherwise keep a frozen `Date.now()`-based
+// entry alive for the whole file. Clear it before every test so each one reads
+// the state it set up.
+beforeEach(() => {
+  (globalThis as Record<string, unknown>).__aloEmergencyStateCache = null;
+});
+
 // Mock Next.js navigation
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),

@@ -5,6 +5,7 @@ import { getWhatsAppClient } from '@/lib/whatsapp/config';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { verifySessionToken } from '@/lib/auth';
+import { emergencyMutationResponse, evaluateHttpEmergency } from '@/lib/governance/http';
 import type { WhatsAppBusinessClient } from '@/lib/whatsapp/client';
 import type { WhatsAppTemplate } from '@/lib/whatsapp/types';
 
@@ -135,6 +136,17 @@ async function executeCampaign(
   );
 
   for (const recipient of pendingRecipients) {
+    // Emergency controls are re-checked per recipient: a stop engaged while a
+    // campaign is running must halt it at the next recipient.
+    const emergency = await evaluateHttpEmergency('POST', 'outbound');
+    if (!emergency.allowed) {
+      campaign.status = 'failed';
+      campaign.error = emergency.reason;
+      campaign.updatedAt = new Date().toISOString();
+      await saveCampaign(campaign);
+      return;
+    }
+
     try {
       // Build personalized template components
       const components = campaign.template.components.map((comp) => {
@@ -216,6 +228,11 @@ export async function POST(request: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    // Outbound channel: the communication stop applies in addition to a global
+    // stop or read-only mode.
+    const emergencyBlock = await emergencyMutationResponse(request.method, { kind: 'outbound' });
+    if (emergencyBlock) return emergencyBlock;
 
     const body = (await request.json()) as CreateCampaignRequest;
 
