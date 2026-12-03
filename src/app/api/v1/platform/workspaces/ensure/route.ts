@@ -45,11 +45,15 @@ export const POST = platformRoute({ allowCompanyScope: true }, async ({ principa
     companyId: principal.companyId,
   });
 
+  if (!provisioned.created) {
+    return json({ created: false, workspaceId: provisioned.workspaceId }, requestId);
+  }
+
   return json({
     created: true,
     workspaceId: provisioned.workspaceId,
     projectId: provisioned.projectId,
-    ...(provisioned.apiKey.plaintext
+    ...(provisioned.apiKey?.plaintext
       ? {
           apiKey: provisioned.apiKey.plaintext,
           warning: 'Store this key now. It is hashed on the server and cannot be shown again.',

@@ -23,7 +23,16 @@ vi.mock('@/lib/event-bus', () => ({
 vi.mock('@/lib/orchestrator', () => ({
   getOrchestrator: () => ({ routeTask }),
 }));
-// NOTE: @/lib/agent-runtime and @/lib/ai-router are intentionally NOT mocked.
+vi.mock('@/lib/agent-runtime/resource-admission', () => ({
+  getResourceAdmission: () => ({
+    admitted: true,
+    maxAdmittedWorkers: 1,
+    reason: 'test admission: one worker slot available',
+    measurements: {},
+    policy: {},
+  }),
+}));
+// NOTE: @/lib/agent-runtime and @/lib/ai-router are intentionally NOT mocked; the resource sensor is fixed to isolate the no-provider path.
 
 // Ensure no provider keys leak into the test environment.
 beforeAll(() => {

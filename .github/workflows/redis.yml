@@ -1,0 +1,119 @@
+name: Disposable Redis integration verification
+
+on:
+  push:
+    branches: [main, develop, 'arena/**']
+    paths:
+      - '.github/workflows/redis.yml'
+      - 'src/lib/redis.ts'
+      - 'src/lib/security/rate-limiter.ts'
+      - 'src/lib/ai-router/command-router.ts'
+      - 'tests/redis/**'
+      - '__tests__/integration/redis-real-workers.test.ts'
+      - '__tests__/security/rate-limit-shared.test.ts'
+      - '__tests__/integration/ecosystem-e2e-protocols.test.ts'
+      - '__tests__/unit/lib/ecosystem-control-plane.test.ts'
+      - 'package.json'
+      - 'bun.lock'
+  pull_request:
+    branches: [main, develop, 'arena/**']
+    paths:
+      - '.github/workflows/redis.yml'
+      - 'src/lib/redis.ts'
+      - 'src/lib/security/rate-limiter.ts'
+      - 'src/lib/ai-router/command-router.ts'
+      - 'tests/redis/**'
+      - '__tests__/integration/redis-real-workers.test.ts'
+      - '__tests__/security/rate-limit-shared.test.ts'
+      - '__tests__/integration/ecosystem-e2e-protocols.test.ts'
+      - '__tests__/unit/lib/ecosystem-control-plane.test.ts'
+      - 'package.json'
+      - 'bun.lock'
+  workflow_dispatch:
+
+concurrency:
+  group: redis-integration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: '1.3.4'
+  NODE_ENV: test
+  DATABASE_URL: 'file:./redis-ci.db'
+  PRISMA_SQLITE_ADAPTER: '1'
+  SKIP_PAID_SERVICES: 'true'
+  FREE_ONLY_MODE: 'true'
+  NEXT_TELEMETRY_DISABLED: '1'
+  REDIS_URL: 'redis://127.0.0.1:6379'
+
+jobs:
+  redis:
+    name: Redis shared state and gateway cancellation (ephemeral)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping | grep PONG"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Generate isolated SQLite Prisma client for test fixtures
+        run: bun run db:generate
+      - name: Confirm disposable Redis identity and version
+        run: |
+          set -euo pipefail
+          test "${REDIS_URL}" = 'redis://127.0.0.1:6379'
+          redis-cli -h 127.0.0.1 -p 6379 PING | grep -Fx PONG
+          redis_version="$(redis-cli -h 127.0.0.1 -p 6379 INFO server | sed -n 's/^redis_version://p' | tr -d '\r')"
+          test "${redis_version}" = '7.4.0' || [[ "${redis_version}" == 7.4.* ]]
+          echo "Redis server version: ${redis_version}"
+          echo "redis_version=${redis_version}" >> "${GITHUB_OUTPUT}"
+        id: redis-version
+      - name: Real Redis worker, limiter, and cancellation integration tests
+        run: |
+          set -euo pipefail
+          bunx vitest run \
+            __tests__/integration/redis-real-workers.test.ts \
+            __tests__/security/rate-limit-shared.test.ts \
+            __tests__/unit/lib/ecosystem-control-plane.test.ts \
+            __tests__/integration/ecosystem-e2e-protocols.test.ts \
+            --reporter=json --outputFile=/tmp/redis-results.json
+          node -e 'const r=require("/tmp/redis-results.json"); const expected=["redis-real-workers.test.ts","rate-limit-shared.test.ts","ecosystem-control-plane.test.ts","ecosystem-e2e-protocols.test.ts"]; if(!r.success || r.numFailedTests || r.numPendingTests || expected.some(n=>!r.testResults.some(t=>t.name.endsWith(n)&&t.status==="passed"))) process.exit(1); console.log(JSON.stringify({passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests}));'
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+      - name: Record Redis evidence for this exact workflow run and commit
+        if: always()
+        env:
+          REDIS_VERSION: ${{ steps.redis-version.outputs.redis_version }}
+        run: |
+          {
+            echo '### Disposable Redis integration evidence'
+            echo
+            echo "- Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- Commit SHA: ${GITHUB_SHA}"
+            echo "- Redis service image: redis:7.4-alpine"
+            echo "- Redis server version: ${REDIS_VERSION:-not captured}"
+            if [[ -f /tmp/redis-results.json ]]; then
+              node -e 'const r=require("/tmp/redis-results.json"); console.log(`- Results: ${r.numPassedTests} passed, ${r.numFailedTests} failed, ${r.numPendingTests} pending; successful=${r.success}`);'
+            else
+              echo '- Results: test report was not produced.'
+            fi
+            echo '- Isolation: ephemeral GitHub Actions service; no production Redis endpoint or credential is referenced.'
+            echo '- Scope note: the command-router tenant concurrency guard is process-local today; the shared Redis worker test below verifies rate-limit key atomicity, not a Redis-backed tenant semaphore.'
+          } >> "${GITHUB_STEP_SUMMARY}"

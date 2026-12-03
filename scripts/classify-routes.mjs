@@ -33,6 +33,9 @@ const MECHANISMS = [
   ['platformHandler', /\bplatformHandler\b|\bplatformRoute\b/],
   ['withCompany', /\bwithCompany\b/],
   ['mail-session', /\bauthenticateMailSession\b/],
+  // The Studio's shared guard requires a super-admin role and resolves tenant
+  // context from the authenticated session before any handler work.
+  ['studioActor', /\brequireStudioActor\b/],
   ['requireAuth-family', /\brequireAuth\b|\brequireCompanyAuth\b|\brequireRole\b|\brequireCompanyAdmin\b/],
   // `legacyTenant` wraps session verification AND resolves a live CompanyUser
   // membership, so it is a stricter mechanism than a bare session check.

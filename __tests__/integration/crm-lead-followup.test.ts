@@ -363,6 +363,38 @@ describe('lead follow-up workflow', () => {
     expect(await real.db.artifact.count({ where: { runId } })).toBe(0);
   });
 
+  it('aborts the in-flight AI draft when the durable AgentOS run is cancelled', async () => {
+    const { executeLeadFollowupRun } = await importWorkflow();
+    const runId = await createRun(credentialA);
+    let markGenerationStarted!: () => void;
+    const generationStarted = new Promise<void>((resolve) => { markGenerationStarted = resolve; });
+    let providerSignal: AbortSignal | undefined;
+
+    const execution = executeLeadFollowupRun(runId, {
+      generateDraft: async (_lead, context) => {
+        providerSignal = context.signal;
+        markGenerationStarted();
+        return new Promise((_resolve, reject) => {
+          if (context.signal.aborted) {
+            reject(new DOMException('The operation was aborted', 'AbortError'));
+            return;
+          }
+          context.signal.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted', 'AbortError'));
+          }, { once: true });
+        });
+      },
+    });
+
+    await generationStarted;
+    await real.db.agentOSRun.update({ where: { id: runId }, data: { status: 'cancelled' } });
+    const outcome = await execution;
+
+    expect(providerSignal?.aborted).toBe(true);
+    expect(outcome.status).toBe('cancelled');
+    expect(await real.db.artifact.count({ where: { runId } })).toBe(0);
+  });
+
   it('rejects a run belonging to another tenant’s credential', async () => {
     const { enqueueLeadFollowup } = await importWorkflow();
     await expect(enqueueLeadFollowup({ companyId: companyB.id, credentialId: credentialA })).rejects.toMatchObject({ code: 'NOT_FOUND' });

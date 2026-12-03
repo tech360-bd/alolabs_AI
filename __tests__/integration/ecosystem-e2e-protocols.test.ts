@@ -33,7 +33,12 @@ let livekitUrl = '';
 let companyId = '';
 let userId = '';
 let apiKey = '';
+let apiKeyTenantB = '';
+let companyTenantB = '';
 let sessionToken = '';
+let providerStreamAbortCount = 0;
+let providerChatRequestCount = 0;
+const providerStreamAbortWaiters: Array<() => void> = [];
 
 const livekitRooms = new Map<string, { name: string; sid: string; empty_timeout: number }>();
 
@@ -82,8 +87,35 @@ beforeAll(async () => {
         const model = body.model || 'qwen2.5-coder:7b';
         const lastUser = [...(body.messages ?? [])].reverse().find((m) => m.role === 'user')?.content ?? '';
 
+        providerChatRequestCount += 1;
+        if (lastUser === 'ProviderFailure') {
+          res.writeHead(502, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'controlled provider failure' }));
+          return;
+        }
+
         if (body.stream) {
           res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+          const waitForClientClose = () => {
+            const timeout = setTimeout(() => res.end(JSON.stringify({ model, message: { role: 'assistant', content: 'late' }, done: true }) + '\n'), 5_000);
+            timeout.unref();
+            res.once('close', () => {
+              clearTimeout(timeout);
+              if (!res.writableEnded) {
+                providerStreamAbortCount += 1;
+                for (const resolve of providerStreamAbortWaiters.splice(0)) resolve();
+              }
+            });
+          };
+          if (lastUser === 'TimeoutStream') {
+            waitForClientClose();
+            return;
+          }
+          if (lastUser === 'CancelStream') {
+            res.write(JSON.stringify({ model, message: { role: 'assistant', content: 'CancelAck' }, done: false }) + '\n');
+            waitForClientClose();
+            return;
+          }
           res.write(JSON.stringify({ model, message: { role: 'assistant', content: 'Streamed-' }, done: false }) + '\n');
           res.write(
             JSON.stringify({
@@ -270,6 +302,48 @@ beforeAll(async () => {
     },
   });
 
+  // A second isolated tenant uses the same local provider fixture so tests can
+  // prove cancellation for tenant A cannot release tenant B's active slot.
+  const companyB = await real.db.company.create({
+    data: { name: 'Ecosystem E2E Org B', slug: 'ecosystem-e2e-org-b', status: 'active', accountType: 'internal' },
+  });
+  companyTenantB = companyB.id;
+  const userB = await real.db.user.create({
+    data: { email: 'eco-e2e-tenant-b@test.local', name: 'Eco E2E Tenant B', passwordHash: pw, role: 'super_admin', isActive: true },
+  });
+  await real.db.companyUser.create({ data: { userId: userB.id, companyId: companyTenantB, role: 'owner' } });
+  const wsB = await real.db.aiWorkspace.create({
+    data: { name: 'E2E Gateway WS B', slug: 'e2e-gateway-ws-b', ownerId: userB.id, companyId: companyTenantB, status: 'active' },
+  });
+  const mintedB = mintApiKey();
+  apiKeyTenantB = mintedB.plaintext;
+  await real.db.aiApiKey.create({
+    data: {
+      workspaceId: wsB.id,
+      name: 'E2E Gateway Key B',
+      keyHash: mintedB.keyHash,
+      keyPrefix: mintedB.keyPrefix,
+      keySuffix: mintedB.keySuffix,
+      scopes: JSON.stringify(['ai:chat']),
+      isActive: true,
+      createdBy: userB.id,
+      rateLimit: 120,
+    },
+  });
+  await real.db.aIProviderConfig.create({
+    data: {
+      companyId: companyTenantB,
+      provider: 'ollama',
+      name: 'Loopback Ollama E2E Tenant B',
+      baseUrl: ollamaBaseUrl,
+      models: JSON.stringify([{ id: 'qwen2.5-coder:7b', capabilities: ['chat', 'streaming'] }]),
+      isEnabled: true,
+      isLocal: true,
+      priority: 1,
+      fallbackEligible: true,
+    },
+  });
+
   await ensureRouterSynced({ force: true });
 });
 
@@ -308,6 +382,19 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
     expect(antJson.type).toBe('message');
     expect(antJson.content[0].text).toContain('InferenceOK:AnthropicHello');
 
+    const antStreamRes = await anthropic.POST(
+      new NextRequest('http://localhost/api/v1/gateway/anthropic/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': apiKey },
+        body: JSON.stringify({ model: 'claude-sonnet-4-5', messages: [{ role: 'user', content: 'AnthropicStream' }], max_tokens: 128, stream: true }),
+      }),
+    );
+    expect(antStreamRes.status).toBe(200);
+    const antSseText = await antStreamRes.text();
+    expect(antSseText).toContain('event: message_start');
+    expect(antSseText).toContain('AnthropicStream');
+    expect(antSseText).toContain('event: message_stop');
+
     // 2. OpenAI Chat real SSE streaming
     const oaiStreamRes = await openaiChat.POST(
       new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
@@ -326,6 +413,207 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
     expect(sseText).toContain('Ack:StreamPlease');
     expect(sseText).toContain('data: [DONE]');
 
+    const { saveCommandRouterConfig } = await import('@/lib/ai-router/command-router');
+    await saveCommandRouterConfig({ maxConcurrencyPerTenant: 1 }, userId);
+
+    const postSlotCheck = (message: string) => openaiChat.POST(
+      new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ model: 'gpt-4o', messages: [{ role: 'user', content: message }] }),
+      }),
+    );
+
+    const assertProviderAbort = async (
+      protocol: string,
+      post: () => Promise<Response>,
+    ) => {
+      const previousAbortCount = providerStreamAbortCount;
+      const providerAbortObserved = new Promise<void>((resolve) => { providerStreamAbortWaiters.push(resolve); });
+      const streamResponse = await post();
+      expect(streamResponse.status, `${protocol} stream starts`).toBe(200);
+      const reader = streamResponse.body!.getReader();
+      let emitted = '';
+      while (!emitted.includes('CancelAck')) {
+        const next = await reader.read();
+        if (next.done) break;
+        emitted += new TextDecoder().decode(next.value);
+      }
+      expect(emitted, `${protocol} first provider token`).toContain('CancelAck');
+
+      // Keep the first tenant stream active; same-tenant work is rejected, while
+      // a different tenant's independent slot remains available in the unit guard.
+      expect((await postSlotCheck(`occupied-${protocol}`)).status).toBe(429);
+      await reader.cancel();
+      await reader.cancel(); // repeat cancellation must not double-release
+      expect((await reader.read()).done).toBe(true);
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error(`${protocol} provider stream did not close after cancellation`)), 4_000);
+        providerAbortObserved.then(() => {
+          clearTimeout(timeout);
+          resolve();
+        });
+      });
+      expect(providerStreamAbortCount).toBe(previousAbortCount + 1);
+      expect((await postSlotCheck(`released-${protocol}`)).status).toBe(200);
+    };
+
+    // Client cancellation is independently observed at the local Ollama
+    // provider for each protocol—not inferred from an AbortController existing.
+    await assertProviderAbort('OpenAI Chat Completions', () => openaiChat.POST(
+      new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ model: 'gpt-4o', messages: [{ role: 'user', content: 'CancelStream' }], stream: true }),
+      }),
+    ));
+    await assertProviderAbort('OpenAI Responses', () => openaiResp.POST(
+      new NextRequest('http://localhost/api/v1/gateway/openai/v1/responses', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ model: 'o3-mini', input: 'CancelStream', stream: true }),
+      }),
+    ));
+    await assertProviderAbort('Anthropic Messages', () => anthropic.POST(
+      new NextRequest('http://localhost/api/v1/gateway/anthropic/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': apiKey },
+        body: JSON.stringify({ model: 'claude-sonnet-4-5', messages: [{ role: 'user', content: 'CancelStream' }], max_tokens: 128, stream: true }),
+      }),
+    ));
+    await assertProviderAbort('Gemini SSE', () => gemini.POST(
+      new NextRequest('http://localhost/api/v1/gateway/gemini/v1beta/models/gemini-2.5-flash/generateContent?alt=sse', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'CancelStream' }] }] }),
+      }),
+    ));
+
+    // Two actual tenant-scoped HTTP streams stay independent: cancelling A
+    // frees A while B remains active and continues to consume B's sole slot.
+    const dualTenantStream = (key: string) => openaiChat.POST(
+      new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'CancelStream' }], stream: true }),
+      }),
+    );
+    const activeA = await dualTenantStream(apiKey);
+    const activeB = await dualTenantStream(apiKeyTenantB);
+    expect(activeA.status).toBe(200);
+    expect(activeB.status).toBe(200);
+    const readerA = activeA.body!.getReader();
+    const readerB = activeB.body!.getReader();
+    const readUntilProviderToken = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
+      let text = '';
+      while (!text.includes('CancelAck')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        text += new TextDecoder().decode(chunk.value);
+      }
+      expect(text).toContain('CancelAck');
+    };
+    await Promise.all([readUntilProviderToken(readerA), readUntilProviderToken(readerB)]);
+    const dualAbortCount = providerStreamAbortCount;
+    const tenantAClosed = new Promise<void>((resolve) => { providerStreamAbortWaiters.push(resolve); });
+    await readerA.cancel();
+    expect((await readerA.read()).done).toBe(true);
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Tenant A provider stream remained open')), 4_000);
+      tenantAClosed.then(() => { clearTimeout(timeout); resolve(); });
+    });
+    expect(providerStreamAbortCount).toBe(dualAbortCount + 1);
+    expect((await postSlotCheck('tenant-a-after-dual-cancel')).status).toBe(200);
+    expect((await openaiChat.POST(new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKeyTenantB}` },
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'tenant-b-still-active' }] }),
+    }))).status).toBe(429);
+
+    const tenantBClosed = new Promise<void>((resolve) => { providerStreamAbortWaiters.push(resolve); });
+    await readerB.cancel();
+    expect((await readerB.read()).done).toBe(true);
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Tenant B provider stream remained open')), 4_000);
+      tenantBClosed.then(() => { clearTimeout(timeout); resolve(); });
+    });
+    expect(providerStreamAbortCount).toBe(dualAbortCount + 2);
+    expect((await openaiChat.POST(new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKeyTenantB}` },
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'tenant-b-after-cancel' }] }),
+    }))).status).toBe(200);
+
+    // An already-aborted request must not reach the provider.
+    const requestsBeforeEarlyAbort = providerChatRequestCount;
+    const earlyAbort = new AbortController();
+    earlyAbort.abort(new Error('client disconnected before provider connection'));
+    const earlyAbortRes = await openaiChat.POST(
+      new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'EarlyCancel' }], stream: true }),
+        signal: earlyAbort.signal,
+      }),
+    );
+    await earlyAbortRes.text();
+    expect(providerChatRequestCount).toBe(requestsBeforeEarlyAbort);
+
+    // A fast provider completion is terminal before cancellation; it emits no
+    // post-completion events and does not count as an upstream abort.
+    const abortsBeforeCompleted = providerStreamAbortCount;
+    const completedResponse = await openaiChat.POST(
+      new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'CompleteBeforeCancel' }], stream: true }),
+      }),
+    );
+    const completedReader = completedResponse.body!.getReader();
+    let completedText = '';
+    while (true) {
+      const next = await completedReader.read();
+      if (next.done) break;
+      completedText += new TextDecoder().decode(next.value);
+    }
+    expect(completedText).toContain('data: [DONE]');
+    await completedReader.cancel();
+    expect(providerStreamAbortCount).toBe(abortsBeforeCompleted);
+
+    // Provider failure remains an SSE error, not an unhandled rejection.
+    const failedProviderResponse = await openaiChat.POST(
+      new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'ProviderFailure' }], stream: true }),
+      }),
+    );
+    expect(failedProviderResponse.status).toBe(200);
+    expect(await failedProviderResponse.text()).toContain('error');
+    expect((await postSlotCheck('after-provider-error')).status).toBe(200);
+
+    // Timeout aborts the same upstream response stream and allows a retry.
+    const timeoutAbortCount = providerStreamAbortCount;
+    const timeoutObserved = new Promise<void>((resolve) => { providerStreamAbortWaiters.push(resolve); });
+    const timeoutResponse = await openaiChat.POST(
+      new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'TimeoutStream' }], stream: true }),
+        signal: AbortSignal.timeout(500),
+      }),
+    );
+    await timeoutResponse.text();
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Timed-out provider stream remained open')), 4_000);
+      timeoutObserved.then(() => {
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+    expect(providerStreamAbortCount).toBe(timeoutAbortCount + 1);
+    expect((await postSlotCheck('after-timeout')).status).toBe(200);
+
     // 3. OpenAI Responses API + explicit 501 check on unsupported stateful parameter
     const respOk = await openaiResp.POST(
       new NextRequest('http://localhost/api/v1/gateway/openai/v1/responses', {
@@ -338,6 +626,19 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
     const respJson = await respOk.json();
     expect(respJson.object).toBe('response');
     expect(respJson.output_text).toContain('InferenceOK:RespHello');
+
+    const respStreamRes = await openaiResp.POST(
+      new NextRequest('http://localhost/api/v1/gateway/openai/v1/responses', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ model: 'o3-mini', input: 'RespStream', stream: true }),
+      }),
+    );
+    expect(respStreamRes.status).toBe(200);
+    const respSseText = await respStreamRes.text();
+    expect(respSseText).toContain('event: response.created');
+    expect(respSseText).toContain('event: response.output_text.delta');
+    expect(respSseText).toContain('event: response.completed');
 
     const resp501 = await openaiResp.POST(
       new NextRequest('http://localhost/api/v1/gateway/openai/v1/responses', {
@@ -361,6 +662,18 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
     expect(gemRes.status).toBe(200);
     const gemJson = await gemRes.json();
     expect(gemJson.candidates[0].content.parts[0].text).toContain('InferenceOK:GeminiHello');
+
+    const gemStreamRes = await gemini.POST(
+      new NextRequest('http://localhost/api/v1/gateway/gemini/v1beta/models/gemini-2.5-flash/generateContent?alt=sse', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'GeminiStream' }] }] }),
+      }),
+    );
+    expect(gemStreamRes.status).toBe(200);
+    const gemSseText = await gemStreamRes.text();
+    expect(gemSseText).toContain('Streamed-');
+    expect(gemSseText).toContain('GeminiStream');
 
     // Verify ModelUsageRecord + AuditEvent persisted cleanly by executeCompanyAIChat/streamCompanyAIChat
     const usageCount = await real.db.modelUsageRecord.count({ where: { companyId, status: 'success' } });

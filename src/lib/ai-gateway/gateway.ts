@@ -132,6 +132,7 @@ function toAIRequest(req: AIGatewayRequest, modelOverride?: string): AIRequest {
     temperature: req.temperature,
     maxTokens: req.maxTokens,
     stream: req.stream,
+    signal: req.signal,
     tools: req.tools as AIRequest['tools'],
   };
 }

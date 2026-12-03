@@ -9,6 +9,15 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const { resourceAdmissionMock } = vi.hoisted(() => ({ resourceAdmissionMock: vi.fn() }));
+
+vi.mock('@/lib/agent-runtime/resource-admission', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/agent-runtime/resource-admission')>();
+  return { ...actual, getResourceAdmission: resourceAdmissionMock };
+});
+
+import { ResourceAdmissionError } from '@/lib/agent-runtime/resource-admission';
 import {
   fakeDb,
   stubExecute,
@@ -64,6 +73,7 @@ const PLAN = {
 };
 
 beforeEach(() => {
+  resourceAdmissionMock.mockReturnValue({ admitted: true, maxAdmittedWorkers: 1, reason: 'within configured capacity' });
   resetAgentOsMocks();
   // The routed agent must resolve to a DB agent record.
   fakeDb.db.agent.create({
@@ -96,6 +106,56 @@ describe('AgentOS run pipeline (deterministic success path)', () => {
     const queuedEvents = fakeDb.rows('runEvent').filter((e) => e.type === 'run.queued');
     expect(queuedEvents.length).toBe(1);
     expect(queuedEvents[0].runId).toBe(runId);
+  });
+
+  it('keeps capacity-blocked runs queued and durably reschedules them before planning', async () => {
+    const { runId } = await createRun({ objective: 'Run when resources are available.', companyId: 'company-1' });
+    resourceAdmissionMock.mockReturnValue({ admitted: false, maxAdmittedWorkers: 0, reason: 'RAM reserve breached' });
+
+    await executeRun(runId, { plan: PLAN as any });
+
+    const run = fakeDb.rows('agentOSRun').find((row) => row.id === runId)!;
+    const jobs = fakeDb.rows('queueItem').filter((job) => job.jobType === RUN_JOB_TYPE);
+    expect(run.status).toBe('queued');
+    expect(run.error).toContain('RAM reserve breached');
+    expect(jobs).toHaveLength(2);
+    expect(jobs[1].idempotencyKey).toContain(`run:${runId}:capacity:`);
+    expect(jobs[1].scheduledAt.getTime()).toBeGreaterThan(Date.now());
+    expect(fakeDb.rows('task')).toHaveLength(0);
+    expect(fakeDb.rows('runEvent').some((event) => event.type === 'run.capacity_deferred')).toBe(true);
+    expect(fakeDb.rows('runEvent').some((event) => event.type === 'run.failed')).toBe(false);
+    expect(stubExecute).not.toHaveBeenCalled();
+  });
+
+  it('restores pending task state and reschedules if synchronous admission refuses mid-run', async () => {
+    const { runId } = await createRun({ objective: 'Run when capacity opens.', companyId: 'company-1' });
+    const capacityError = new ResourceAdmissionError({
+      admitted: false,
+      maxAdmittedWorkers: 0,
+      reason: 'Immediate execution refused: worker slot is occupied',
+    } as any);
+    stubExecute.mockRejectedValueOnce(capacityError);
+
+    await executeRun(runId, { plan: { ...PLAN, steps: [PLAN.steps[0]] } as any });
+
+    const run = fakeDb.rows('agentOSRun').find((row) => row.id === runId)!;
+    const task = fakeDb.rows('task')[0];
+    const taskStep = fakeDb.rows('taskStep')[0];
+    expect(run.status).toBe('queued');
+    expect(task.status).toBe('pending');
+    expect(task.startedAt).toBeNull();
+    expect(taskStep.status).toBe('pending');
+    expect(taskStep.startedAt).toBeNull();
+    expect(fakeDb.rows('queueItem').filter((job) => job.jobType === RUN_JOB_TYPE)).toHaveLength(2);
+    expect(fakeDb.rows('runEvent').some((event) => event.type === 'task.capacity_deferred')).toBe(true);
+    expect(fakeDb.rows('runEvent').some((event) => event.type === 'run.failed')).toBe(false);
+
+    // The capacity retry reuses the same persisted task row rather than
+    // orphaning it and creating a duplicate when admission recovers.
+    await executeRun(runId);
+    expect(fakeDb.rows('agentOSRun').find((row) => row.id === runId)?.status).toBe('completed');
+    expect(fakeDb.rows('task')).toHaveLength(1);
+    expect(fakeDb.rows('task')[0].status).toBe('completed');
   });
 
   it('executeRun runs the full pipeline: plan → route → execute → QC → artifact → memory', async () => {
