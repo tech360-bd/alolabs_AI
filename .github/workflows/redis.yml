@@ -79,11 +79,46 @@ jobs:
         run: |
           set -euo pipefail
           test "${REDIS_URL}" = 'redis://127.0.0.1:6379'
-          redis-cli -h 127.0.0.1 -p 6379 PING | grep -Fx PONG
-          redis_version="$(redis-cli -h 127.0.0.1 -p 6379 INFO server | sed -n 's/^redis_version://p' | tr -d '\r')"
-          test "${redis_version}" = '7.4.0' || [[ "${redis_version}" == 7.4.* ]]
-          echo "Redis server version: ${redis_version}"
-          echo "redis_version=${redis_version}" >> "${GITHUB_OUTPUT}"
+          node <<'NODE'
+          const net = require('node:net');
+          const socket = net.createConnection({ host: '127.0.0.1', port: 6379 });
+          let response = '';
+          socket.setTimeout(5000);
+          socket.on('connect', () => socket.write('*1\r\n$4\r\nINFO\r\n'));
+          socket.on('data', (chunk) => {
+            response += chunk.toString();
+            const headerEnd = response.indexOf('\r\n');
+            if (headerEnd < 0) return;
+            const lengthMatch = response.slice(0, headerEnd).match(/^\$(\d+)$/);
+            if (!lengthMatch) {
+              console.error('Redis INFO response was not a valid bulk reply.');
+              process.exitCode = 1;
+              socket.end();
+              return;
+            }
+            const bodyStart = headerEnd + 2;
+            const bodyEnd = bodyStart + Number(lengthMatch[1]);
+            if (response.length < bodyEnd + 2) return;
+            const info = response.slice(bodyStart, bodyEnd);
+            const match = info.match(/^redis_version:([^\r\n]+)/m);
+            if (!match) {
+              console.error('Redis INFO response did not include redis_version.');
+              process.exitCode = 1;
+            } else {
+              const version = match[1];
+              if (!/^7\.4\./.test(version)) {
+                console.error(`Expected Redis 7.4.x, received ${version}.`);
+                process.exitCode = 1;
+              } else {
+                console.log(`Redis server version: ${version}`);
+                require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT, `redis_version=${version}\n`);
+              }
+            }
+            socket.end();
+          });
+          socket.on('timeout', () => { console.error('Redis service probe timed out.'); socket.destroy(); process.exitCode = 1; });
+          socket.on('error', (error) => { console.error(`Redis service probe failed: ${error.message}`); process.exitCode = 1; });
+          NODE
         id: redis-version
       - name: Real Redis worker, limiter, and cancellation integration tests
         run: |
