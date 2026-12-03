@@ -2,23 +2,25 @@
  * Governance runtime.
  *
  * Bridges the pure engine to the database:
- *   - reads the Super Admin emergency controls (cached for a few seconds so a
- *     tool loop does not hammer `Settings`);
+ *   - reads the Super Admin emergency controls through `./emergency-state`
+ *     (the single authoritative loader, cached for a few seconds so a tool loop
+ *     does not hammer `Settings`);
  *   - verifies approval tokens against the exact action they were granted for;
  *   - writes an audit event for every non-allowed decision and for degraded
  *     allowances.
  *
  * Failure policy: if the emergency state cannot be read, the engine still runs
- * with `source: 'unavailable'`. High and critical actions are then denied, and
- * lower-risk actions proceed with `degraded: true` and an audit record. This is
- * deliberate: an unreadable `Settings` table must not silently become "all
- * controls off", but it must not take read-only product surfaces down either.
+ * with `source: 'unavailable'`. Everything that is not a safe read is then
+ * denied, and safe reads proceed with `degraded: true` and an audit record.
+ * This is deliberate: an unreadable `Settings` table must not silently become
+ * "all controls off", but it must not take read-only product surfaces down
+ * either.
  */
 
-import { db } from '@/lib/db';
 import { writeAuditEvent } from '@/lib/audit-events';
 import { evaluateGovernance } from './engine';
 import { verifyBoundApproval } from './approvals';
+import { loadGovernanceState } from './emergency-state';
 import type {
   ActionClass,
   ActorRole,
@@ -29,91 +31,23 @@ import type {
   RiskLevel,
 } from './types';
 
-const STATE_CACHE_TTL_MS = 5_000;
-
-/** Keys written by `POST /api/emergency`. Kept in sync with that route. */
-export const EMERGENCY_KEYS = {
-  globalStop: 'emergency_global_stop',
-  readOnly: 'emergency_readonly',
-  paidDisabled: 'emergency_disable_paid',
-  externalCommsStopped: 'emergency_stop_communication',
-  queuesStopped: 'emergency_stop_queues',
-  apiKeysBlocked: 'emergency_block_apikeys',
-  gpuJobsStopped: 'emergency_stop_gpu',
-} as const;
-
-let cache: { state: GovernanceState; expiresAt: number } | null = null;
-
-export function resetGovernanceStateCache(): void {
-  cache = null;
-}
-
-function readEnabled(value: unknown): boolean {
-  if (typeof value !== 'string') return false;
-  const trimmed = value.trim();
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false' || trimmed === '') return false;
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    if (parsed && typeof parsed === 'object') {
-      const record = parsed as { enabled?: unknown; active?: unknown };
-      // Two historical writers exist: `/api/emergency` stores `{enabled}` and
-      // `/api/emergency/action` stores `{active}`. Both must be honoured or a
-      // stop set through one console would be invisible to the other.
-      return record.enabled === true || record.active === true;
-    }
-    return parsed === true;
-  } catch {
-    return false;
-  }
-}
-
-export async function loadGovernanceState(options: { refresh?: boolean; now?: number } = {}): Promise<GovernanceState> {
-  const now = options.now ?? Date.now();
-  if (!options.refresh && cache && cache.expiresAt > now) return cache.state;
-
-  try {
-    // Settings is a small key/value table. Reading it without a `startsWith`
-    // filter keeps this compatible with the in-memory test double and avoids
-    // provider-specific LIKE semantics.
-    const rows = await db.settings.findMany({ select: { key: true, value: true } });
-    const byKey = new Map(
-      rows.map((row: { key: string; value: string }) => [row.key, row.value] as const),
-    );
-    const flag = (...keys: string[]) => keys.some((key) => readEnabled(byKey.get(key)));
-    const state: GovernanceState = {
-      globalStop: flag(EMERGENCY_KEYS.globalStop, 'emergency:global_stop', 'emergency:stop_all'),
-      readOnly: flag(EMERGENCY_KEYS.readOnly, 'emergency:read_only_mode'),
-      paidDisabled: flag(EMERGENCY_KEYS.paidDisabled, 'emergency:disable_paid_services'),
-      externalCommsStopped: flag(EMERGENCY_KEYS.externalCommsStopped, 'emergency:stop_all_communication'),
-      queuesStopped: flag(EMERGENCY_KEYS.queuesStopped, 'emergency:stop_queues'),
-      apiKeysBlocked: flag(EMERGENCY_KEYS.apiKeysBlocked, 'emergency:block_api_keys'),
-      gpuJobsStopped: flag(EMERGENCY_KEYS.gpuJobsStopped, 'emergency:stop_gpu_jobs'),
-      sessionsRevokedAt: null,
-      source: 'database',
-      capturedAt: now,
-    };
-    cache = { state, expiresAt: now + STATE_CACHE_TTL_MS };
-    return state;
-  } catch (error) {
-    const state: GovernanceState = {
-      globalStop: false,
-      readOnly: false,
-      paidDisabled: false,
-      externalCommsStopped: false,
-      queuesStopped: false,
-      apiKeysBlocked: false,
-      gpuJobsStopped: false,
-      sessionsRevokedAt: null,
-      source: 'unavailable',
-      capturedAt: now,
-      detail: error instanceof Error ? error.message.slice(0, 200) : 'unknown error',
-    };
-    // Do not cache an unavailable read for long — the next call should retry.
-    cache = { state, expiresAt: now + 1_000 };
-    return state;
-  }
-}
+/**
+ * The state loader and its key vocabulary live in `./emergency-state` so that
+ * enforcement points outside the policy engine (auth, queue, router, outbound
+ * channels) can read the same state without importing the approval machinery.
+ * They are re-exported here because this module was their original home.
+ */
+export {
+  EMERGENCY_KEYS,
+  EMERGENCY_KEY_PREFIX,
+  SESSION_REVOCATION_KEY,
+  NO_EMERGENCY_STATE,
+  isGpuJobType,
+  loadGovernanceState,
+  peekGovernanceState,
+  readEnabled,
+  resetGovernanceStateCache,
+} from './emergency-state';
 
 export interface EnforceOptions {
   /** Skip the audit write (used by the dry-run API and the test suite). */

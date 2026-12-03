@@ -5,6 +5,7 @@ import { authenticateBearerSession as authenticate } from '@/lib/api/bearer-sess
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { db } from '@/lib/db';
+import { emergencyMutationResponse, evaluateHttpEmergency } from '@/lib/governance/http';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -121,6 +122,18 @@ async function executeCampaign(campaign: StoredCampaign): Promise<void> {
   );
 
   for (const recipient of pendingRecipients) {
+    // Emergency controls are re-checked per recipient: a stop engaged while a
+    // campaign is running must halt it at the next recipient, not after it has
+    // finished.
+    const emergency = await evaluateHttpEmergency('POST', 'outbound');
+    if (!emergency.allowed) {
+      campaign.status = 'failed';
+      campaign.error = emergency.reason;
+      campaign.updatedAt = new Date().toISOString();
+      await saveCampaign(campaign);
+      return;
+    }
+
     try {
       const now = new Date().toISOString();
       const messageId = crypto.randomUUID();
@@ -172,6 +185,11 @@ export async function POST(request: NextRequest) {
   try {
     const authResult = await authenticate(request);
     if (authResult instanceof NextResponse) return authResult;
+
+    // Outbound channel: the communication stop applies in addition to a global
+    // stop or read-only mode.
+    const emergencyBlock = await emergencyMutationResponse(request.method, { kind: 'outbound' });
+    if (emergencyBlock) return emergencyBlock;
 
     const body = (await request.json()) as CreateCampaignRequest;
 

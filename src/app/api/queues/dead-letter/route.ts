@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { parseBody, parseQuery, paginationQuery, paginatedResponse } from '@/lib/validators';
-import { retryDeadLetterJob } from '@/lib/job-queue';
+import { QueueStoppedError, retryDeadLetterJob } from '@/lib/job-queue';
+import { emergencyMutationResponse } from '@/lib/governance/http';
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
 
@@ -125,6 +126,10 @@ export async function POST(request: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
   if (!mayOperateQueues(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
+  // Emergency controls: a retry puts work back into a queue.
+  const emergencyBlock = await emergencyMutationResponse(request.method);
+  if (emergencyBlock) return emergencyBlock;
+
   try {
     const body = await request.json();
     const parsed = parseBody(retryBodySchema, body);
@@ -136,6 +141,12 @@ export async function POST(request: NextRequest) {
     const item = await retryDeadLetterJob(jobId);
     return NextResponse.json({ data: formatItem(item) });
   } catch (error) {
+    if (error instanceof QueueStoppedError) {
+      return NextResponse.json(
+        { error: { code: 'QUEUE_STOPPED', message: error.message } },
+        { status: 503, headers: { 'retry-after': '60' } },
+      );
+    }
     const message = error instanceof Error ? error.message : 'Internal server error';
     console.error('POST /api/queues/dead-letter/retry error:', error);
     return NextResponse.json({ error: message }, { status: 500 });
@@ -159,6 +170,10 @@ export async function DELETE(request: NextRequest) {
   const session = await verifySessionToken(token);
   if (!session) return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
   if (!mayOperateQueues(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+
+  // Emergency controls: purging is a write (and destroys incident evidence).
+  const emergencyBlock = await emergencyMutationResponse(request.method);
+  if (emergencyBlock) return emergencyBlock;
 
   try {
     const body = await request.json();

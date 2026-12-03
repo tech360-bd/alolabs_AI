@@ -160,6 +160,36 @@ describe('GET — reads only its own tenant', () => {
     expect(res.status).toBe(404);
   });
 
+  it('reports the unaided set the engine would really allow while a stop is engaged', async () => {
+    const { setEmergencyControl } = await import('@/lib/governance/emergency');
+    const { resetGovernanceStateCache } = await import('@/lib/governance/emergency-state');
+    const owner = { userId: 'autonomy-owner', role: 'super_admin', name: 'Owner' };
+    const route = await autonomyRoute();
+
+    await setEmergencyControl({ control: 'read_only', enabled: true, actor: owner });
+    resetGovernanceStateCache();
+    try {
+      const stopped = await call(route.GET, req('GET', '/api/v1/agents/autonomy/agent-a', keys.tenantA));
+      expect(stopped.status).toBe(200);
+      expect(stopped.json?.allowedWithoutApproval).not.toContain('agent.execute');
+      expect(stopped.json?.allowedWithoutApproval).toContain('status.read');
+
+      const dryRun = await call(
+        route.POST,
+        req('POST', '/api/v1/agents/autonomy/agent-a', keys.tenantA, { actionClass: 'agent.execute' }),
+      );
+      expect((dryRun.json?.decision as Record<string, unknown>).outcome).toBe('denied');
+    } finally {
+      await setEmergencyControl({
+        control: 'read_only',
+        enabled: false,
+        reason: 'Autonomy route regression test finished',
+        actor: owner,
+      });
+      resetGovernanceStateCache();
+    }
+  });
+
   it('refuses an unauthenticated request', async () => {
     const route = await autonomyRoute();
     incoming.headers = new Headers();

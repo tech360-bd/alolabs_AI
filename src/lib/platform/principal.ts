@@ -41,6 +41,8 @@ import { db } from '@/lib/db';
 import { isUsableTenantId, userBelongsToCompany as userBelongsToCompanyPolicy } from '@/lib/tenancy/policy';
 import { verifySessionToken } from '@/lib/auth';
 import { isInternalRole } from '@/lib/access/surfaces';
+import { recordAccessViolation } from '@/lib/access/audit';
+import { apiKeyBlockReason } from '@/lib/v1-auth';
 
 /** Human-visible key prefix. Distinct from AgentOS `alo_` company keys. */
 export const PLATFORM_KEY_PREFIX = 'alo_pk_';
@@ -407,6 +409,20 @@ export async function resolvePrincipal(request: NextRequest): Promise<PlatformPr
   const key = apiKeyOf(request);
   if (key) {
     if (!key.startsWith(PLATFORM_KEY_PREFIX)) return null; // a non-platform key is never accepted here
+    // Emergency API-key block (or an unreadable emergency state): refuse before
+    // the key is even looked up, and never fall back to the session cookie.
+    const blocked = await apiKeyBlockReason();
+    if (blocked) {
+      await recordAccessViolation({
+        type: 'emergency_api_key_blocked',
+        role: 'api',
+        resource: 'api-key',
+        path: request.nextUrl?.pathname ?? null,
+        method: request.method,
+        reason: blocked,
+      });
+      return null;
+    }
     return principalFromApiKey(key);
   }
   const bearer = bearerOf(request);

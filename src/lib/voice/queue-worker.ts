@@ -14,6 +14,7 @@
 
 import { db } from '@/lib/db'
 import { enqueue, type QueueItemData } from '@/lib/job-queue'
+import { evaluateHttpEmergency } from '@/lib/governance/http'
 import { runCampaignTick } from './dialer'
 import { runCallbackTick, hasDueCallbackWork, CALLBACK_JOB_TYPE } from './callbacks'
 
@@ -80,6 +81,14 @@ export async function dispatchVoiceJob(job: QueueItemData): Promise<unknown> {
   }
   const companyId = typeof payload.companyId === 'string' ? payload.companyId : null
   if (!companyId) throw new Error('voice queue job missing companyId')
+
+  // Emergency controls: dialling is outbound communication. A stop engaged
+  // between ticks must not place a single call, so this is checked on every job
+  // rather than only when the queue gate admitted it.
+  const emergency = await evaluateHttpEmergency('POST', 'outbound')
+  if (!emergency.allowed) {
+    return { companyId, skipped: emergency.reason, decisions: [], dialed: 0 }
+  }
 
   if (job.jobType === VOICE_TICK_JOB_TYPE) {
     const decisions = await runCampaignTick(companyId)

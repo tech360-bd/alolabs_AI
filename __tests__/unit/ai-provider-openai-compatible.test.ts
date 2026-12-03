@@ -8,9 +8,17 @@
  * so this is the strongest possible verification of the transport layer;
  * `POST /api/v1/providers/:id/test` runs the same code against a real vendor.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+
+// The router reads the emergency-control state before it spends money. This
+// suite is about the HTTP transport, so the state is "no control engaged".
+// Fail-closed behaviour is covered in __tests__/security/emergency-enforcement.test.ts.
+vi.mock('@/lib/db', () => ({
+  db: { settings: { findMany: vi.fn().mockResolvedValue([]) } },
+}));
+
 import { OpenAICompatibleProvider, openAICompatibleProviderName } from '@/lib/ai-router/openai-compatible-provider';
 import { AIRouter } from '@/lib/ai-router/router';
 import type { RoutingDecisionRecord } from '@/lib/ai-router/router';

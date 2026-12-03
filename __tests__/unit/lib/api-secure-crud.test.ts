@@ -22,6 +22,9 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   delete: vi.fn(),
+  // The guard reads the emergency-control state before every mutation. No rows
+  // means no control is engaged; a rejected read makes it fail closed.
+  settingsFindMany: vi.fn(),
 }));
 
 vi.mock('@/lib/api-auth', () => ({ getAuthUser: mocks.getAuthUser }));
@@ -31,6 +34,7 @@ vi.mock('@/lib/db', () => ({
   db: {
     securityEvent: { create: mocks.securityEventCreate },
     auditLog: { create: mocks.auditLogCreate },
+    settings: { findMany: mocks.settingsFindMany },
     crmContact: {
       findMany: mocks.findMany,
       count: mocks.count,
@@ -70,6 +74,7 @@ const handlers = secureCrud({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.settingsFindMany.mockResolvedValue([]);
   mocks.getAuthUser.mockResolvedValue({
     userId: 'user-1',
     role: 'operator',

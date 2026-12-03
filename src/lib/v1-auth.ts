@@ -16,6 +16,7 @@ import { db } from '@/lib/db';
 import { verifySessionToken } from '@/lib/auth';
 import { isInternalRole } from '@/lib/access/surfaces';
 import { recordAccessViolation } from '@/lib/access/audit';
+import { loadGovernanceState } from '@/lib/governance/emergency-state';
 
 export interface V1Identity {
   kind: 'session' | 'apiKey';
@@ -45,6 +46,24 @@ export interface AuthenticateV1Options {
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+/**
+ * Emergency block on API-key authentication.
+ *
+ * Returns a reason when no API key may be used — the `block_apikeys` control is
+ * engaged, or the emergency state cannot be read (fail closed: an unreadable
+ * state must not be treated as "keys are allowed"). Returns null otherwise.
+ */
+export async function apiKeyBlockReason(): Promise<string | null> {
+  const state = await loadGovernanceState();
+  if (state.source === 'unavailable') {
+    return 'Emergency controls could not be read; API-key authentication is refused until governance state is readable.';
+  }
+  if (state.apiKeysBlocked) {
+    return 'Company API keys are blocked platform-wide by an emergency control.';
+  }
+  return null;
 }
 
 async function identityFromSession(token: string): Promise<V1Identity | null> {
@@ -142,6 +161,8 @@ export async function authenticateV1(
   if (apiKeyHeader) {
     // Explicit but invalid API key is a hard denial, not a fallback to a
     // potentially unrelated bearer token in the same request.
+    const blocked = await apiKeyBlockReason();
+    if (blocked) return recordBlockedApiKey(request, blocked);
     return confineClientKey(await identityFromApiKey(apiKeyHeader.trim()), request, options);
   }
 
@@ -151,12 +172,27 @@ export async function authenticateV1(
 
   // API keys start with "alo_"
   if (bearer.startsWith('alo_')) {
+    const blocked = await apiKeyBlockReason();
+    if (blocked) return recordBlockedApiKey(request, blocked);
     const identity = await identityFromApiKey(bearer);
     if (identity) return confineClientKey(identity, request, options);
   }
 
   // Fall back to a session token
   return identityFromSession(bearer);
+}
+
+/** An API key presented while keys are blocked is refused and recorded. */
+async function recordBlockedApiKey(request: NextRequest, reason: string): Promise<null> {
+  await recordAccessViolation({
+    type: 'emergency_api_key_blocked',
+    role: 'api',
+    resource: 'api-key',
+    path: request.nextUrl?.pathname ?? null,
+    method: request.method,
+    reason,
+  });
+  return null;
 }
 
 /**

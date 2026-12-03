@@ -10,6 +10,7 @@ import {
   type AutonomyLevel,
 } from '@/lib/governance/autonomy';
 import { ACTION_CLASSES, type ActionClass } from '@/lib/governance';
+import { loadGovernanceState } from '@/lib/governance/emergency-state';
 
 /**
  * /api/v1/agents/autonomy/:id — read and set an agent's risk-based autonomy.
@@ -52,9 +53,12 @@ export const GET = v1Handler(async ({ identity }, request) => {
 
   const level = (config.autonomyLevel ?? 1) as AutonomyLevel;
   // Ask the engine itself which actions are in-band, so this answer cannot drift
-  // from the decision the engine would actually make.
+  // from the decision the engine would actually make. The live emergency state
+  // is part of that decision: while a stop is engaged the unaided set shrinks
+  // to what the controls still permit.
+  const state = await loadGovernanceState();
   const unaided = (Object.keys(ACTION_CLASSES) as ActionClass[]).filter(
-    (actionClass) => evaluateAutonomy({ agent: config, actionClass }).outcome === 'autonomous',
+    (actionClass) => evaluateAutonomy({ agent: config, actionClass, state }).outcome === 'autonomous',
   );
 
   return {

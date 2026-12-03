@@ -23,6 +23,12 @@ let failSettingsReads = false
 vi.mock('@/lib/db', () => ({
   db: {
     settings: {
+      // Emergency-control state: the same rows the loader reads in production.
+      findMany: vi.fn(async ({ where }: { where?: { key?: { startsWith?: string } } }) => {
+        if (failSettingsReads) throw new Error('simulated read outage')
+        const prefix = where?.key?.startsWith ?? ''
+        return [...settingsRows.values()].filter((row) => row.key.startsWith(prefix))
+      }),
       findUnique: vi.fn(async ({ where }: { where: { key: string } }) => {
         if (failSettingsReads) throw new Error('simulated read outage')
         return settingsRows.get(where.key) ?? null
@@ -286,6 +292,9 @@ describe('setFreeOnlyMode (Super Admin)', () => {
 
     expect(settingsRows.get(FREE_ONLY_SETTINGS_KEY)?.value).toBe('false')
     const router = getRouter()
+    // `route()` is synchronous: it enforces the last emergency state read, so
+    // the state has to be read before a paid provider can be eligible.
+    await router.refreshEmergencyState()
     expect(
       router.route(request, undefined, { allowPaid: true, allowedProviderNames: [PAID_NAME] }),
     ).toBeTruthy()
