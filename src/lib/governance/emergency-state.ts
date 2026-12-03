@@ -65,11 +65,11 @@ export const NO_EMERGENCY_STATE: GovernanceState = Object.freeze({
 });
 
 // The cache lives on `globalThis`, not in a module variable, for the same reason
-// `src/lib/db.ts` keeps its client there: instrumentation, route handlers and
-// server components can be distinct module graphs in one process. With a module
-// variable, a control engaged in one graph would reset only that graph's cache
-// and every other graph would keep enforcing the previous answer for up to the
-// cache TTL. One process, one answer.
+// the Prisma client module keeps its client there: instrumentation, route
+// handlers and server components can be distinct module graphs in one process.
+// With a module variable, a control engaged in one graph would reset only that
+// graph's cache and every other graph would keep enforcing the previous answer
+// for up to the cache TTL. One process, one answer.
 //
 // Consequence for tests: `vi.resetModules()` no longer clears the cache, so the
 // shared test setup (`__tests__/setup.ts`) nulls this key before every test.
