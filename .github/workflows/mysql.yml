@@ -26,6 +26,9 @@ on:
       - 'src/lib/production-database.ts'
       - 'src/lib/db-adapters/**'
       - '__tests__/integration/mysql-compatibility.test.ts'
+      - 'scripts/test-studio-mysql-migration.sh'
+      - 'scripts/test-studio-mysql-migration.ts'
+      - 'prisma/baselines/**'
       - '.github/workflows/mysql.yml'
   pull_request:
     branches: [main, develop, 'arena/**']
@@ -38,6 +41,9 @@ on:
       - 'src/lib/production-database.ts'
       - 'src/lib/db-adapters/**'
       - '__tests__/integration/mysql-compatibility.test.ts'
+      - 'scripts/test-studio-mysql-migration.sh'
+      - 'scripts/test-studio-mysql-migration.ts'
+      - 'prisma/baselines/**'
       - '.github/workflows/mysql.yml'
   workflow_dispatch:
 
@@ -166,6 +172,26 @@ jobs:
       - name: Prove backup and logical restore in separate CI-only schemas
         run: bash tests/reliability/mysql-restore.sh
 
+      - name: Initialize the pinned pre-Studio baseline on disposable MySQL
+        env:
+          NODE_ENV: test
+        run: |
+          set -euo pipefail
+          test "${MYSQL_DATABASE}" = alolabs_test
+          test "${MYSQL_USER}" = agentos_ci
+          node -e 'const u=new URL(process.env.DATABASE_URL); if(u.protocol!=="mysql:" || !["127.0.0.1","localhost"].includes(u.hostname) || u.port!=="3306" || u.pathname!=="/alolabs_test") process.exit(1)'
+          echo '092af40d46129234c09a017c52a2fa168ade1afeffd3d619d891848b6077164a  prisma/baselines/schema.mysql.push.pre-studio-20261202.prisma' | sha256sum --check
+          grep -Eq 'provider *= *"mysql"' prisma/baselines/schema.mysql.push.pre-studio-20261202.prisma
+          if grep -q '^model TechnologyStudio' prisma/baselines/schema.mysql.push.pre-studio-20261202.prisma; then
+            echo 'Pinned baseline unexpectedly contains Studio models.' >&2; exit 1
+          fi
+          bunx prisma validate --schema=prisma/baselines/schema.mysql.push.pre-studio-20261202.prisma
+          bunx prisma db push --schema=prisma/baselines/schema.mysql.push.pre-studio-20261202.prisma --skip-generate
+          echo 'The isolated MySQL database now matches the documented pre-Studio baseline.'
+      - name: Apply, test, roll back, and reapply Studio migration on disposable MySQL
+        env:
+          NODE_ENV: test
+        run: bash scripts/test-studio-mysql-migration.sh
       - name: Initialize complete schema on the disposable MySQL service
         # `prisma db push` runs against the generated DDL variant
         # (schema.mysql.push.prisma), not the canonical schema: MySQL 8 refuses

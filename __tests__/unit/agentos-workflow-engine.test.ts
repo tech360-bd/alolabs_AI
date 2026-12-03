@@ -3,6 +3,16 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// These run-pipeline tests exercise orchestration, not the host's current RAM/disk.
+// Keep the resource sensor contract but provide a deterministic admissible snapshot.
+vi.mock('@/lib/agent-runtime/resource-admission', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/agent-runtime/resource-admission')>();
+  return {
+    ...actual,
+    getResourceAdmission: () => ({ admitted: true, maxAdmittedWorkers: 1, reason: 'test fixture: safe capacity' }),
+  };
+});
 import { fakeDb, stubExecute, routeTask, addEpisodic, publish, resetAgentOsMocks } from '../helpers/fake-db';
 
 vi.mock('@/lib/db', () => ({ db: fakeDb.db }));

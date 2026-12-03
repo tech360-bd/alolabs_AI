@@ -11,6 +11,7 @@ import type {
 import { DEFAULT_TIMEOUT_MS, MAX_DELEGATION_DEPTH, PRIORITY_WEIGHTS } from './types';
 import { getAgentStateManager } from './state';
 import { getAgentHealthMonitor } from './health';
+import { getResourceAdmission, ResourceAdmissionError, type ResourceAdmissionDecision } from './resource-admission';
 import { AgentTaskTimeoutError, createAgentTaskTimeout, throwIfAgentTaskAborted } from './timeout';
 import { db } from '@/lib/db';
 import { agentCompanyScope } from '@/lib/agent-access';
@@ -313,13 +314,36 @@ export class AgentExecutionEngine {
       updatedAt: new Date(),
     };
 
+    const synchronousAdmission = mode === 'sync' ? this.refreshResourceAdmission() : null;
+    if (synchronousAdmission && !synchronousAdmission.admitted) {
+      throw new ResourceAdmissionError({
+        ...synchronousAdmission,
+        reason: synchronousAdmission.reason.replace(/^Queued: /, 'Immediate execution refused: '),
+      });
+    }
+    if (synchronousAdmission && this.runtimeWorkerCount() >= synchronousAdmission.maxAdmittedWorkers) {
+      throw new ResourceAdmissionError({
+        ...synchronousAdmission,
+        admitted: false,
+        maxAdmittedWorkers: 0,
+        reason: `Immediate execution refused: all ${synchronousAdmission.maxAdmittedWorkers} measured worker slot(s) are currently in use. Submit as asynchronous work to remain queued.`,
+      });
+    }
+
     this.stateManager.createTask(agentTask);
 
     if (mode === 'sync') {
-      return this.runTask(taskId);
+      // Reserve the process-local slot before the first await so concurrent
+      // synchronous requests cannot all pass the same resource snapshot.
+      this.processingTaskIds.add(taskId);
+      try {
+        return await this.runTask(taskId);
+      } finally {
+        this.processingTaskIds.delete(taskId);
+      }
     }
 
-    // Async: enqueue
+    // Async: enqueue for the resource-aware dispatcher.
     this.stateManager.transition(taskId, 'ready', 'Queued for execution');
     this.queue.enqueue(this.stateManager.getTask(taskId)!);
 
@@ -379,8 +403,8 @@ export class AgentExecutionEngine {
     return {
       queueDepth: this.queue.size,
       activeTasks: this.stateManager.getActiveTasks().length,
-      processing: this.processingTaskIds.size > 0,
-      processingCount: this.processingTaskIds.size,
+      processing: this.runtimeWorkerCount() > 0,
+      processingCount: this.runtimeWorkerCount(),
     };
   }
 
@@ -958,25 +982,38 @@ export class AgentExecutionEngine {
 
   // ─── Internal: Dispatcher ──────────────────────────────────────
 
+  private refreshResourceAdmission(): ResourceAdmissionDecision {
+    return getResourceAdmission();
+  }
+
+  private runtimeWorkerCount(): number {
+    const active = new Set(this.processingTaskIds);
+    for (const task of this.stateManager.getActiveTasks()) {
+      if (task.status === 'running') active.add(task.id);
+    }
+    return active.size;
+  }
+
   private startDispatcher(): void {
-    // Process queue every 500ms
+    // Resource probes are cheap fixed-file/statfs reads; refresh every 2s and
+    // keep queued tasks untouched while the host is outside its safe budget.
     this.dispatchTimer = setInterval(() => {
       this.processQueue();
-    }, 500);
+    }, 2_000);
   }
 
   private processQueue(): void {
-    const configuredConcurrency = Number.parseInt(process.env.AGENT_RUNTIME_MAX_PARALLEL_TASKS ?? '4', 10);
-    const maxParallelTasks = Math.max(1, Math.min(16, Number.isFinite(configuredConcurrency) ? configuredConcurrency : 4));
+    const admission = this.refreshResourceAdmission();
+    if (!admission.admitted) return;
 
-    while (this.processingTaskIds.size < maxParallelTasks) {
+    while (this.runtimeWorkerCount() < admission.maxAdmittedWorkers) {
       const task = this.queue.dequeueEligible((candidate) =>
         candidate.status === 'ready' && this.stateManager.canExecute(candidate.agentId, candidate.companyId),
       );
       if (!task) return;
 
-      // runTask acquires the company/agent slot synchronously before its first
-      // await, so each dispatch reserves capacity before the next loop pass.
+      // Reserve globally before runTask's first await. Company/agent slots are
+      // still independently checked inside runTask before any model/tool call.
       this.processingTaskIds.add(task.id);
       void this.runTask(task.id)
         .catch((err) => console.error(`[AgentRuntime] Task ${task.id} error:`, err))

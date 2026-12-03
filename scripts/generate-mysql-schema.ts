@@ -117,6 +117,19 @@ const MODEL_SHORT_FIELDS: Record<string, Set<string>> = {
   // Super Admin "Add Anything" registry (2026-11-29): bounded enums/labels
   // and audit ids stay VARCHAR(191); free-text and long fields stay LongText.
   SuperAdminServiceEntry: new Set(['displayName', 'kind', 'licenseClass', 'strategy', 'licenseSpdx', 'createdBy']),
+  // Technology Innovation Studio (2026-12-02): bounded enums, slugs, hashes,
+  // workspace paths and branch names stay VARCHAR(191); free text stays LongText.
+  TechnologyStudioProject: new Set(['slug', 'mode', 'status', 'currentPhase', 'defaultBranch', 'latestCommitSha', 'releaseStatus', 'createdByUserId']),
+  TechnologyStudioAgentAssignment: new Set(['role', 'status', 'agentId', 'assignedByUserId']),
+  TechnologyStudioConversation: new Set(['agentId', 'status', 'createdByUserId']),
+  TechnologyStudioMessage: new Set(['role', 'authorUserId', 'agentId']),
+  TechnologyStudioTask: new Set(['phase', 'status', 'assignmentId']),
+  TechnologyStudioWorkspace: new Set(['agentSessionId', 'path', 'branchName', 'baseCommitSha', 'headCommitSha', 'status', 'sandboxMode', 'networkPolicy', 'createdByUserId']),
+  TechnologyStudioRun: new Set(['workspaceId', 'runType', 'status', 'artifactId', 'commitSha']),
+  TechnologyStudioGate: new Set(['candidateId', 'gateType', 'status']),
+  TechnologyStudioReleaseCandidate: new Set(['version', 'commitSha', 'artifactId', 'artifactChecksum', 'status', 'stagingStatus', 'deploymentTarget', 'planHash', 'createdByUserId']),
+  TechnologyStudioApproval: new Set(['candidateId', 'approvalId', 'status', 'commitSha', 'artifactId', 'artifactChecksum', 'deploymentTarget', 'planHash', 'bindingHash', 'requestedByUserId', 'reviewedByUserId']),
+  TechnologyStudioEvent: new Set(['type', 'actorUserId', 'agentId', 'taskId', 'runId']),
 };
 
 const lines = mysqlSchema.split('\n');
@@ -209,4 +222,3 @@ const pushLines = processedLines.map((line) =>
 );
 fs.writeFileSync(pushSchemaPath, pushLines.join('\n'));
 console.log('Successfully generated prisma/schema.mysql.push.prisma (DDL variant without TEXT defaults)');
-

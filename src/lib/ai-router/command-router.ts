@@ -470,6 +470,7 @@ async function prepareGatewayDispatch(params: {
       temperature: params.request.temperature,
       maxTokens: params.request.maxTokens,
       stream: params.request.stream,
+      signal: params.request.signal,
       tools: params.request.tools,
       taskType: mapCapsToTaskType(reqCaps, profile),
       routingProfile: profile,
@@ -584,6 +585,7 @@ export async function streamCommandRoute(params: {
   requiredCapabilities?: ExtendedCapability[];
 }): Promise<{
   stream: AsyncGenerator<AIStreamChunk>;
+  release: () => void;
   strategy: RoutingStrategy;
   privacyMode: PrivacyGuardMode;
   redactedSecrets: number;
@@ -604,6 +606,7 @@ export async function streamCommandRoute(params: {
 
   return {
     stream: wrappedGenerator,
+    release: prepared.releaseSlot,
     strategy: prepared.plan.strategy,
     privacyMode: prepared.plan.privacyMode,
     redactedSecrets: prepared.redactedSecrets,

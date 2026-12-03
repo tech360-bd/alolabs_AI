@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { getExecutionEngine } from '@/lib/agent-runtime';
+import { ResourceAdmissionError } from '@/lib/agent-runtime/resource-admission';
 import { db } from '@/lib/db';
 import { agentCompanyScope } from '@/lib/agent-access';
 import { jsonResponse, notFound, secureRoute } from '@/lib/api/secure-route';
@@ -53,19 +54,34 @@ export const POST = secureRoute(
     if (!agent) throw notFound('Agent not found');
 
     const engine = getExecutionEngine();
-    const result = await engine.execute({
-      agentId,
-      companyId: context.companyId,
-      userId: context.principal.userId,
-      task,
-      priority,
-      systemPrompt,
-      context: taskContext,
-      tools,
-      maxTokens,
-      timeoutMs,
-      mode,
-    });
+    let result: Awaited<ReturnType<typeof engine.execute>>;
+    try {
+      result = await engine.execute({
+        agentId,
+        companyId: context.companyId,
+        userId: context.principal.userId,
+        task,
+        priority,
+        systemPrompt,
+        context: taskContext,
+        tools,
+        maxTokens,
+        timeoutMs,
+        mode,
+      });
+    } catch (error) {
+      if (error instanceof ResourceAdmissionError) {
+        return jsonResponse({
+          success: false,
+          error: {
+            code: error.code,
+            message: error.message,
+            nextAction: mode === 'sync' ? 'Resubmit as asynchronous work to remain queued.' : 'Retry after capacity recovers.',
+          },
+        }, context.requestId, 503);
+      }
+      throw error;
+    }
 
     if (result.status === 'paused' && result.error) {
       return jsonResponse({

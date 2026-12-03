@@ -254,6 +254,70 @@ async function assertNotCancelled(runId: string) {
   if (row?.status === 'cancelled') throw new RunCancelled('Run cancelled by user');
 }
 
+/**
+ * Keep the existing durable CRM workflow responsive to cancellation while an
+ * injected or production AI draft request is in flight. The provider receives
+ * the same AbortSignal used by the platform router; this monitor only observes
+ * the existing AgentOSRun status and never creates a parallel cancellation
+ * store or queue.
+ */
+async function generateDraftWithRunControl(params: {
+  generate: DraftGenerator;
+  lead: CrmLead;
+  context: Omit<DraftContext, 'signal'>;
+  runId: string;
+  controller: AbortController;
+  deadline: number;
+  now: () => number;
+}): Promise<GeneratedDraft> {
+  let cancellationError: unknown;
+  let timedOut = false;
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const timeoutTimer = setTimeout(() => {
+    timedOut = true;
+    params.controller.abort();
+  }, Math.max(1, params.deadline - params.now()));
+
+  const pollCancellation = () => {
+    pollTimer = setTimeout(async () => {
+      try {
+        await assertNotCancelled(params.runId);
+        pollCancellation();
+      } catch (error) {
+        cancellationError = error;
+        params.controller.abort();
+      }
+    }, 100);
+  };
+  pollCancellation();
+
+  try {
+    const generated = await params.generate(params.lead, {
+      ...params.context,
+      signal: params.controller.signal,
+    });
+    if (cancellationError) throw cancellationError;
+    if (timedOut || params.now() >= params.deadline) {
+      throw new RunTimedOut('Run exceeded its execution time budget');
+    }
+    await assertNotCancelled(params.runId);
+    return generated;
+  } catch (error) {
+    if (cancellationError) throw cancellationError;
+    if (timedOut || params.now() >= params.deadline) {
+      throw new RunTimedOut('Run exceeded its execution time budget');
+    }
+    // Catch a cancellation that raced with provider completion or failure
+    // before the next polling tick.
+    await assertNotCancelled(params.runId);
+    throw error;
+  } finally {
+    clearTimeout(timeoutTimer);
+    if (pollTimer) clearTimeout(pollTimer);
+  }
+}
+
 function artifactMetadata(extra: Record<string, unknown>): string {
   return JSON.stringify(extra);
 }
@@ -381,15 +445,16 @@ export async function executeLeadFollowupRun(
     for (const [index, lead] of read.leads.entries()) {
       await assertNotCancelled(runId);
       if (now() >= deadline) throw new RunTimedOut('Run exceeded its execution time budget');
-      const remaining = Math.max(5_000, deadline - now());
       signalController = new AbortController();
-      const timer = setTimeout(() => signalController?.abort(), remaining);
-      let generated: GeneratedDraft;
-      try {
-        generated = await generate(lead, { companyId: run.companyId, model: pinnedModel, signal: signalController.signal });
-      } finally {
-        clearTimeout(timer);
-      }
+      const generated = await generateDraftWithRunControl({
+        generate,
+        lead,
+        context: { companyId: run.companyId, model: pinnedModel },
+        runId,
+        controller: signalController,
+        deadline,
+        now,
+      });
       const draft = normalizeDraft(generated.text ?? '');
       const validation = validateBengaliDraft(draft);
       if (!validation.ok) {

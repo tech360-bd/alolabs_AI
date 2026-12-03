@@ -54,6 +54,7 @@ import {
   FileOutput,
   FileText,
   Files,
+  FlaskConical,
   FolderTree,
   Footprints,
   Gauge,
@@ -427,6 +428,7 @@ export const DASHBOARD_NAV: DashboardNavGroup[] = [
   {
     label: "Studios",
     items: [
+      { id: "technology-innovation-studio", label: "Technology Innovation Studio", icon: FlaskConical },
       { id: "image-studio", label: "Image Studio", icon: ImageIcon },
       { id: "study-academic", label: "Study & Academic", icon: GraduationCap },
       { id: "video-studio", label: "Video Studio", icon: Video },
@@ -618,6 +620,7 @@ export const DASHBOARD_PANELS: Record<string, () => Promise<{ default: Component
   "system-architecture": () => import('@/components/enterprise/panels/system-architecture') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
   "system-health": () => import('@/components/panels/system-health-panel') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
   "task-steps": () => import('@/components/pages/task-steps') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
+  "technology-innovation-studio": () => import('@/components/technology-studio/technology-innovation-studio') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
   "tasks": () => import('@/components/panels/tasks-panel') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
   "tenant-admin": () => import('@/components/panels/tenant-admin-panel') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
   "tenant-gateway": () => import('@/components/panels/tenant-gateway-panel') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,

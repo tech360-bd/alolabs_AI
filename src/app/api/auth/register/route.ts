@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
         projectId: provisioned.projectId,
         // Returned exactly once, in the signup response, for the same reason
         // the create-key endpoint does: it cannot be recovered later.
-        ...(provisioned.apiKey.plaintext ? { apiKey: provisioned.apiKey.plaintext } : {}),
+        ...(provisioned.apiKey?.plaintext ? { apiKey: provisioned.apiKey.plaintext } : {}),
       };
     } catch (provisionError) {
       console.error('Workspace provisioning failed for new user:', provisionError instanceof Error ? provisionError.message : provisionError);

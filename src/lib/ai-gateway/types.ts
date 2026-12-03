@@ -23,6 +23,8 @@ export interface AIGatewayRequest {
   temperature?: number;
   maxTokens?: number;
   stream?: boolean;
+  /** Runtime cancellation signal; never serialized to an upstream provider. */
+  signal?: AbortSignal;
   tools?: unknown[];
   taskType?: 'fast' | 'balanced' | 'reasoning' | 'coding' | 'vision';
   routingProfile?: ModelRoutingProfile;

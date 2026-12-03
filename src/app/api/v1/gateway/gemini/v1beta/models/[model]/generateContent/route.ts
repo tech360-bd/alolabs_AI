@@ -49,10 +49,16 @@ export const POST = platformRoute(
     const altSse = request.nextUrl.searchParams.get('alt') === 'sse';
 
     const aiRequest = parseGeminiGenerateRequest(requestedModel, body as unknown as GeminiGenerateContentPayload);
+    aiRequest.signal = request.signal;
     const caps: ExtendedCapability[] = ['chat'];
     if (aiRequest.tools?.length) caps.push('tool-calling');
 
     if (altSse) {
+      const streamAbortController = new AbortController();
+      const abortStream = () => streamAbortController.abort(request.signal.reason);
+      if (request.signal.aborted) abortStream();
+      else request.signal.addEventListener('abort', abortStream, { once: true });
+      aiRequest.signal = streamAbortController.signal;
       let streamed: Awaited<ReturnType<typeof streamCommandRoute>>;
       try {
         streamed = await streamCommandRoute({
@@ -64,10 +70,12 @@ export const POST = platformRoute(
           requiredCapabilities: caps,
         });
       } catch (err) {
+        request.signal.removeEventListener('abort', abortStream);
         return geminiErrorResponse(err, requestId);
       }
 
       const encoder = new TextEncoder();
+      const cleanup = () => request.signal.removeEventListener('abort', abortStream);
       const stream = new ReadableStream({
         async start(controller) {
           try {
@@ -76,10 +84,18 @@ export const POST = platformRoute(
             }
           } catch (err) {
             const msg = err instanceof Error ? err.message : 'Gemini stream failed';
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(formatProtocolErrorEnvelope('gemini-generate', 503, msg))}\n\n`));
+            if (controller.desiredSize !== null) {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(formatProtocolErrorEnvelope('gemini-generate', 503, msg))}\n\n`));
+            }
           } finally {
-            controller.close();
+            if (controller.desiredSize !== null) controller.close();
+            cleanup();
           }
+        },
+        async cancel() {
+          streamAbortController.abort(new Error('Client closed the response stream'));
+          cleanup();
+          streamed.release();
         },
       });
       return new NextResponse(stream, {

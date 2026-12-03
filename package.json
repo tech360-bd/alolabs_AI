@@ -173,7 +173,9 @@
   "packageManager": "bun@1.3.4",
   "overrides": {
     "deepmerge-ts": "^8.0.0",
-    "effect": "^3.20.0"
+    "effect": "^3.20.0",
+    "ws": "^8.23.1",
+    "engine.io": "^6.6.13"
   },
   "workspaces": [
     "mini-services/queue-service",

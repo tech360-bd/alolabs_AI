@@ -143,6 +143,25 @@ describe('Command Router Capabilities & Concurrency Guards', () => {
     r2.release();
     r4.release();
   });
+
+  it('makes cancellation release idempotent and isolated from another streaming tenant', () => {
+    const suffix = `cancel-${Date.now()}`;
+    const tenantA = acquireTenantSlot(`tenant-a-${suffix}`, 1);
+    const tenantB = acquireTenantSlot(`tenant-b-${suffix}`, 1);
+    expect(tenantA.allowed).toBe(true);
+    expect(tenantB.allowed).toBe(true);
+
+    tenantA.release();
+    tenantA.release(); // response cancel and generator finally may both release
+
+    const retryA = acquireTenantSlot(`tenant-a-${suffix}`, 1);
+    const duplicateB = acquireTenantSlot(`tenant-b-${suffix}`, 1);
+    expect(retryA.allowed).toBe(true);
+    expect(duplicateB.allowed).toBe(false);
+
+    retryA.release();
+    tenantB.release();
+  });
 });
 
 describe('Ecosystem Asset Vault & License Gatekeeper', () => {
