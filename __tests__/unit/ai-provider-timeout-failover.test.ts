@@ -24,9 +24,18 @@
  * A local server with a never-responding route reproduces the hang
  * deterministically; no external egress is required.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+
+// The router reads the emergency-control state before it spends money. This
+// suite is about timeout and failover behaviour, so the state is "no control
+// engaged" — otherwise every paid provider would be refused and the failover
+// assertions would pass for the wrong reason.
+vi.mock('@/lib/db', () => ({
+  db: { settings: { findMany: vi.fn().mockResolvedValue([]) } },
+}));
+
 import { OpenAICompatibleProvider } from '@/lib/ai-router/openai-compatible-provider';
 import { AIRouter } from '@/lib/ai-router/router';
 import type { RoutingDecisionRecord } from '@/lib/ai-router/router';

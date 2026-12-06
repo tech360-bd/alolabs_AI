@@ -150,6 +150,9 @@ export const routerDraftGenerator: DraftGenerator = async (lead, ctx) => {
     maxTokens: 700,
     signal: ctx.signal,
   };
+  // `route()` is synchronous and enforces the last emergency state this process
+  // read, so read it first: paid endpoints are refused until then.
+  await router.refreshEmergencyState();
   const decision = router.route(request, ctx.companyId);
   const startedAt = Date.now();
   const response = await router.chat({ ...request, model: decision.model }, ctx.companyId);

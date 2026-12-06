@@ -1,10 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// Mock @/lib/db for pre-registered jobs that import it
+// Mock @/lib/db for pre-registered jobs that import it. `settings.findMany` is
+// what the emergency-control state loader reads: no rows means no control is
+// engaged, and a rejected read means the scheduler must fail closed.
+const settingsFindMany = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/db', () => ({
   db: {
     notification: {
       deleteMany: vi.fn().mockResolvedValue({ count: 5 }),
+    },
+    settings: {
+      findMany: settingsFindMany,
     },
   },
 }));
@@ -20,6 +26,8 @@ let parseCronToInterval: typeof import('@/lib/cron-jobs').parseCronToInterval;
 describe('Cron Jobs', () => {
   beforeEach(async () => {
     vi.useFakeTimers();
+    settingsFindMany.mockReset();
+    settingsFindMany.mockResolvedValue([]);
     // Dynamic import to get fresh module state
     vi.resetModules();
     const mod = await import('@/lib/cron-jobs');
@@ -160,6 +168,80 @@ describe('Cron Jobs', () => {
         throw new Error('handler failed');
       });
       await expect(runJob('failing-job')).rejects.toThrow('handler failed');
+    });
+
+    // ─── Emergency controls ────────────────────────────────────────
+    // Scheduled work is unattended execution: a global stop, a queue stop or an
+    // unreadable emergency state must pause it instead of running the handler.
+
+    it('should not run a job while a global emergency stop is engaged', async () => {
+      const handler = vi.fn().mockResolvedValue({ done: true });
+      scheduleJob('stopped-job', '*/5 * * * *', handler);
+      settingsFindMany.mockResolvedValue([
+        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+      ]);
+
+      const result = await runJob('stopped-job') as any;
+      expect(result.success).toBe(false);
+      expect(result.skipped).toBe('emergency');
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it('should not run a job while queues are stopped', async () => {
+      const handler = vi.fn().mockResolvedValue({ done: true });
+      scheduleJob('queue-stopped-job', '*/5 * * * *', handler);
+      settingsFindMany.mockResolvedValue([
+        { key: 'emergency:stop_queues', value: 'true' },
+      ]);
+
+      const result = await runJob('queue-stopped-job') as any;
+      expect(result.skipped).toBe('emergency');
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it('should not run a job when the emergency state cannot be read', async () => {
+      const handler = vi.fn().mockResolvedValue({ done: true });
+      scheduleJob('unreadable-state-job', '*/5 * * * *', handler);
+      settingsFindMany.mockRejectedValue(new Error('settings table unavailable'));
+
+      const result = await runJob('unreadable-state-job') as any;
+      expect(result.skipped).toBe('emergency');
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it('should run a job again once the stop is lifted', async () => {
+      const handler = vi.fn().mockResolvedValue({ done: true });
+      scheduleJob('resumed-job', '*/5 * * * *', handler);
+      settingsFindMany.mockResolvedValue([
+        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+      ]);
+      expect((await runJob('resumed-job') as any).skipped).toBe('emergency');
+
+      // The loader caches the state for 5 s; a lift reaches every reader
+      // within that window (immediately in the process that made the change).
+      await vi.advanceTimersByTimeAsync(6_000);
+      settingsFindMany.mockResolvedValue([
+        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: false }) },
+      ]);
+      const result = await runJob('resumed-job') as any;
+      expect(result.success).toBe(true);
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    it('the scheduler does not fire a handler while a stop is engaged', async () => {
+      const handler = vi.fn().mockResolvedValue(undefined);
+      scheduleJob('interval-stopped-job', '* * * * *', handler);
+      settingsFindMany.mockResolvedValue([
+        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+      ]);
+      startAll();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(handler).not.toHaveBeenCalled();
+
+      settingsFindMany.mockResolvedValue([]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(handler).toHaveBeenCalledTimes(1);
     });
   });
 

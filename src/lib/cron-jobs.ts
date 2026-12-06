@@ -8,6 +8,8 @@
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+import { loadGovernanceState } from './governance/emergency-state';
+
 export interface CronJob {
   name: string;
   schedule: string;
@@ -109,10 +111,33 @@ export function scheduleJob(
  * Manually trigger a registered cron job by name.
  * Returns whatever the handler returns.
  */
+/**
+ * Why scheduled work is paused, or `null` when it may run.
+ *
+ * Scheduled jobs are unattended background execution: during a global stop or
+ * a queue stop they must not run, and when the emergency state cannot be read
+ * they must not run either (fail closed). The check is the shared cached
+ * loader, so it costs one settings read per cache window, not one per tick.
+ */
+async function emergencyPauseReason(): Promise<string | null> {
+  const state = await loadGovernanceState();
+  if (state.source === 'unavailable') {
+    return 'Emergency controls could not be read; scheduled jobs are paused.';
+  }
+  if (state.globalStop) return 'A global emergency stop is active; scheduled jobs are paused.';
+  if (state.queuesStopped) return 'Job queues are stopped by an emergency control; scheduled jobs are paused.';
+  return null;
+}
+
 export async function runJob(name: string): Promise<unknown> {
   const job = registry.get(name);
   if (!job) {
     throw new Error(`Cron job '${name}' is not registered`);
+  }
+
+  const paused = await emergencyPauseReason();
+  if (paused) {
+    return { success: false, skipped: 'emergency', reason: paused, durationMs: 0 };
   }
 
   const startTime = Date.now();
@@ -154,6 +179,9 @@ export function startAll(): void {
       job.lastRunAt = new Date();
       job.nextRunAt = new Date(Date.now() + job.intervalMs);
       try {
+        // Scheduled work is paused while an emergency stop is engaged.
+        const paused = await emergencyPauseReason();
+        if (paused) return;
         await job.handler();
       } catch (error) {
         console.error(`[cron] Job '${job.name}' failed:`, error);

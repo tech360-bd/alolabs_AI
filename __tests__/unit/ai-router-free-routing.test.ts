@@ -1,4 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+// The router reads the emergency-control state before it spends money. This
+// suite is about free-only routing, so the state is "no control engaged".
+// Fail-closed behaviour is covered in __tests__/security/emergency-enforcement.test.ts.
+vi.mock('@/lib/db', () => ({
+  db: { settings: { findMany: vi.fn().mockResolvedValue([]) } },
+}))
+
 import { AIRouter } from '@/lib/ai-router/router'
 import { BaseAIProvider } from '@/lib/ai-router/provider-base'
 import { AIRouterError } from '@/lib/ai-router/types'

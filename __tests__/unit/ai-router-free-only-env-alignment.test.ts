@@ -1,4 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+// The router reads the emergency-control state before it spends money. These
+// tests are about FREE-ONLY routing, so the state is "no control engaged".
+// Fail-closed behaviour is covered in __tests__/security/emergency-enforcement.test.ts.
+vi.mock('@/lib/db', () => ({
+  db: { settings: { findMany: vi.fn().mockResolvedValue([]) } },
+}))
+
 import { AIRouter } from '@/lib/ai-router/router'
 import type { AIRequestContext } from '@/lib/ai-router/router'
 import { BaseAIProvider } from '@/lib/ai-router/provider-base'
@@ -170,6 +178,9 @@ describe('router refuses a paid provider under FREE_ONLY_MODE alone', () => {
     const paid = new PaidProvider()
     await paid.initialize()
     router.registerProvider(paid)
+    // `route()` is synchronous: it enforces the last emergency state read, so
+    // the state has to be read before a paid provider can be eligible.
+    await router.refreshEmergencyState()
 
     const decision = router.route(request(), undefined, {
       allowPaid: true,

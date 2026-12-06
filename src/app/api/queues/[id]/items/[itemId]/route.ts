@@ -2,6 +2,7 @@ import { completeJob, failJob } from '@/lib/job-queue';
 import { mayOperateQueues } from '@/lib/access/queue';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { emergencyMutationResponse } from '@/lib/governance/http';
 
 // PATCH /api/queues/[id]/items/[itemId] — update item status
 export async function PATCH(
@@ -16,6 +17,9 @@ export async function PATCH(
   const session = await verifySessionToken(token);
   if (!session) return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
   if (!mayOperateQueues(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  // Emergency controls: completing, failing or cancelling a job is a write.
+  const emergencyBlock = await emergencyMutationResponse(request.method);
+  if (emergencyBlock) return emergencyBlock;
   try {
     const { id, itemId } = await params;
     const body = await request.json();

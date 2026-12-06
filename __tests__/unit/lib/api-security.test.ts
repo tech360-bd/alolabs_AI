@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   checkRateLimit: vi.fn(),
   securityEventCreate: vi.fn(),
   auditLogCreate: vi.fn(),
+  // The guard reads the emergency-control state before every mutation. No rows
+  // means no control is engaged; a rejected read makes it fail closed.
+  settingsFindMany: vi.fn(),
 }));
 
 vi.mock('@/lib/api-auth', () => ({ getAuthUser: mocks.getAuthUser }));
@@ -25,6 +28,7 @@ vi.mock('@/lib/db', () => ({
   db: {
     securityEvent: { create: mocks.securityEventCreate },
     auditLog: { create: mocks.auditLogCreate },
+    settings: { findMany: mocks.settingsFindMany },
   },
 }));
 
@@ -84,6 +88,7 @@ const allow = { allowed: true, remaining: 10, resetAt: new Date(Date.now() + 60_
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.settingsFindMany.mockResolvedValue([]);
   mocks.getAuthUser.mockResolvedValue(null);
   mocks.authenticateV1.mockResolvedValue(null);
   mocks.checkRateLimit.mockResolvedValue(allow);

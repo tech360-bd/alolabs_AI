@@ -8,6 +8,9 @@
  *   1. request id                     — correlations for tracing and support
  *   2. optional pre-auth rate limit   — brute-force protection (public routes)
  *   3. authentication                 — session bearer tokens and company API keys
+ *   3b. emergency controls            — a global stop, read-only mode or an
+ *                                       unreadable emergency state refuses every
+ *                                       state-changing request
  *   4. tenant resolution              — ALWAYS derived from the principal, never
  *                                       from the request body
  *   5. rate limit (principal bucket)  — keyed on the authenticated principal so
@@ -39,6 +42,7 @@ import { z } from 'zod';
 import { getAuthUser } from '@/lib/api-auth';
 import { authenticateV1 } from '@/lib/v1-auth';
 import { checkRateLimit } from '@/lib/rate-limiter';
+import { emergencyMutationResponse } from '@/lib/governance/http';
 import { db } from '@/lib/db';
 
 // ─── Roles ───────────────────────────────────────────────────────────────────
@@ -438,6 +442,24 @@ export function secureRoute<TBody = unknown, TQuery = unknown, TParams = unknown
         return errorResponse(401, 'unauthorized', 'Authentication required', requestId, undefined, {
           'www-authenticate': 'Bearer',
         });
+      }
+
+      // 3b. Emergency controls. A global stop, read-only mode or an unreadable
+      //     emergency state refuses every state-changing request, whoever the
+      //     caller is. Runs after authentication so an anonymous caller still
+      //     gets 401 rather than learning that an incident is in progress.
+      const emergencyBlock = await emergencyMutationResponse(request.method, { requestId });
+      if (emergencyBlock) {
+        await recordSecurityEvent({
+          type: 'emergency_control_blocked',
+          severity: 'high',
+          resource: options.resource,
+          action,
+          requestId,
+          principal: principal ?? null,
+          details: { method: request.method },
+        });
+        return emergencyBlock;
       }
 
       // 4. Tenant resolution — never from the request body.

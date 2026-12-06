@@ -112,6 +112,7 @@ vi.mock('@/app/api/whatsapp/webhook/route', () => ({
 }));
 
 import { POST as SEND_POST } from '@/app/api/whatsapp/send/route';
+import { resetGovernanceStateCache } from '@/lib/governance/emergency-state';
 
 // ─── GET /api/whatsapp/webhook (verification) ─────────────────────
 
@@ -209,6 +210,10 @@ describe('POST /api/whatsapp/send', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockHeadersValue = {};
+    // No emergency control engaged. The route reads this before sending, and
+    // the loader caches the answer for 5 s, so drop the cache between tests.
+    mockSettingsFindMany.mockResolvedValue([]);
+    resetGovernanceStateCache();
   });
 
   it('should return 401 without auth header', async () => {
@@ -274,5 +279,63 @@ describe('POST /api/whatsapp/send', () => {
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data.success).toBe(true);
+  });
+
+  // ─── Emergency controls ──────────────────────────────────────────
+  // Outbound messaging is the first thing an incident stops. The gate runs
+  // after authentication and before validation, so an anonymous caller is
+  // still told 401 and never learns that a stop is on.
+
+  it('returns 503 while external communication is stopped', async () => {
+    mockHeadersValue = { authorization: 'Bearer valid-token' };
+    mockSettingsFindUnique.mockResolvedValue({
+      value: JSON.stringify([{ phoneNumberId: 'phone-1', accessToken: 'wa-access-token', isDefault: true }]),
+    });
+    mockSettingsFindMany.mockResolvedValue([
+      { key: 'emergency_stop_communication', value: JSON.stringify({ enabled: true }) },
+    ]);
+
+    const req = new MockNextRequest(
+      'http://localhost/api/whatsapp/send',
+      { to: '1234567890', type: 'text', text: 'Hello World' },
+      { authorization: 'Bearer valid-token' },
+    );
+    const response = await SEND_POST(req as any);
+    expect(response.status).toBe(503);
+    // `next/server` is mocked in this file, so the headers are the plain
+    // object the mock was handed.
+    expect((response as unknown as { headers?: Record<string, string> }).headers?.['retry-after']).toBe('60');
+    const data = await response.json();
+    expect(data.error.code).toBe('emergency_stop');
+    expect(data.error.details.control).toBe('stop_communication');
+    expect(mockSendText).not.toHaveBeenCalled();
+  });
+
+  it('returns 503 while a global stop is engaged', async () => {
+    mockHeadersValue = { authorization: 'Bearer valid-token' };
+    mockSettingsFindMany.mockResolvedValue([
+      { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+    ]);
+
+    const req = new MockNextRequest(
+      'http://localhost/api/whatsapp/send',
+      { to: '1234567890', type: 'text', text: 'Hello World' },
+      { authorization: 'Bearer valid-token' },
+    );
+    const response = await SEND_POST(req as any);
+    expect(response.status).toBe(503);
+    expect(mockSendText).not.toHaveBeenCalled();
+  });
+
+  it('still returns 401 to an anonymous caller during a stop', async () => {
+    mockSettingsFindMany.mockResolvedValue([
+      { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+    ]);
+    const req = new MockNextRequest(
+      'http://localhost/api/whatsapp/send',
+      { to: '1234567890', type: 'text', text: 'Hello!' },
+    );
+    const response = await SEND_POST(req as any);
+    expect(response.status).toBe(401);
   });
 });

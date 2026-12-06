@@ -51,6 +51,7 @@
 
 import { db } from '@/lib/db';
 import { writeAuditEvent } from '@/lib/audit-events';
+import { loadGovernanceState } from '@/lib/governance/emergency-state';
 import {
   ACTION_CLASSES,
   RISK_ORDER,
@@ -517,7 +518,12 @@ export async function decideAgentAction(input: {
 
   let state: GovernanceState | undefined;
   try {
-    state = await loadGovernanceState(input.companyId);
+    // The same authoritative loader every other enforcement point uses. This
+    // used to be a private re-derivation that counted unresolved
+    // `securityEvent` rows of type `governance.global_stop` — a type nothing
+    // ever writes — and hard-coded every other control to false, so a stop set
+    // in the console was invisible to agent autonomy decisions.
+    state = await loadGovernanceState();
   } catch {
     state = undefined; // fail closed below
   }
@@ -566,30 +572,6 @@ const UNREADABLE_STATE: GovernanceState = {
   source: 'unavailable',
   capturedAt: 0,
 };
-
-/**
- * Read the platform's emergency state.
- *
- * Kept as a small function because the autonomy engine must not care how state is
- * stored; it must only refuse to guess when state is unreadable.
- */
-async function loadGovernanceState(companyId: string): Promise<GovernanceState> {
-  const flags = await db.securityEvent.count({
-    where: { companyId, type: 'governance.global_stop', resolved: false },
-  });
-  return {
-    globalStop: flags > 0,
-    readOnly: false,
-    paidDisabled: false,
-    externalCommsStopped: false,
-    queuesStopped: false,
-    apiKeysBlocked: false,
-    sessionsRevokedAt: null,
-    gpuJobsStopped: false,
-    source: 'database',
-    capturedAt: Date.now(),
-  };
-}
 
 // ─── Audit record ────────────────────────────────────────────────────────────
 

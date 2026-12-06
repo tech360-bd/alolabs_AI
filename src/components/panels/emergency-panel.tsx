@@ -67,15 +67,17 @@ const toggleIcons: Record<string, React.ElementType> = {
 }
 
 const toggleDescriptions: Record<string, string> = {
-  emergency_stop_communication: 'Blocks all outbound emails, webhooks, and external API calls',
-  emergency_stop_gpu: 'Immediately terminates all running GPU inference jobs',
-  emergency_disable_paid: 'Suspends all billable services and third-party integrations',
-  emergency_readonly: 'Puts the entire system in read-only mode, no writes allowed',
-  emergency_revoke_sessions: 'Invalidates all active user sessions immediately',
-  emergency_stop_queues: 'Halts all background job queues and workers',
-  emergency_block_apikeys: 'Revokes all company API keys, blocking external access',
-  emergency_global_stop: 'Activates ALL emergency measures simultaneously',
+  emergency_stop_communication: 'Blocks outbound email, social publishing, WhatsApp, SMS and voice dialling',
+  emergency_stop_gpu: 'Cancels queued and running GPU-class jobs and refuses new ones',
+  emergency_disable_paid: 'Blocks paid AI providers and paid tool calls (local and verified-free only)',
+  emergency_readonly: 'Refuses every state-changing request; reads continue',
+  emergency_revoke_sessions: 'Revokes every active session now; everyone must sign in again',
+  emergency_stop_queues: 'Stops workers from claiming jobs and cancels queued and running jobs',
+  emergency_block_apikeys: 'Blocks all API keys at sign-in time (keys are not deleted)',
+  emergency_global_stop: 'Stops all execution, queues and inference, and cancels running jobs',
 }
+
+const MIN_LIFT_REASON_LENGTH = 8
 
 export default function EmergencyPanel() {
   const [toggles, setToggles] = useState<EmergencyToggle[]>([])
@@ -84,6 +86,10 @@ export default function EmergencyPanel() {
   const [loading, setLoading] = useState(true)
   const [toggling, setToggling] = useState<string | null>(null)
   const [confirmGlobal, setConfirmGlobal] = useState(false)
+  // `null` = the dialog is confirming "activate all"; otherwise it is confirming
+  // the lift of one control (its key) or of every control ('all').
+  const [pendingLift, setPendingLift] = useState<string | null>(null)
+  const [liftReason, setLiftReason] = useState('')
 
   const fetchData = useCallback(async () => {
     try {
@@ -110,26 +116,37 @@ export default function EmergencyPanel() {
     return () => clearInterval(interval)
   }, [fetchData])
 
-  const handleToggle = async (key: string, enabled: boolean) => {
-    if (key === 'emergency_global_stop') {
-      setConfirmGlobal(true)
-      return
-    }
-    setToggling(key)
+  const applyChange = async (action: string, enabled: boolean, reason?: string) => {
+    setToggling(action === 'all' ? 'emergency_global_stop' : action)
     try {
       const res = await apiFetch('/api/emergency', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: key, enabled }),
+        body: JSON.stringify({ action, enabled, ...(reason ? { reason } : {}) }),
       })
-      if (res.ok) {
-        if (enabled) {
-          toast.error('Activated', { description: `${toggleDescriptions[key]?.slice(0, 60) || key} has been enabled` })
-        } else {
-          toast.success('Deactivated', { description: `${toggleDescriptions[key]?.slice(0, 60) || key} has been disabled` })
-        }
-        fetchData()
+      const data = await res.json().catch(() => ({} as { error?: string }))
+      if (!res.ok) {
+        toast.error('Emergency control unchanged', {
+          description: data.error ?? `Request refused (${res.status})`,
+        })
+        return
       }
+      if (enabled) {
+        toast.error(action === 'all' ? 'GLOBAL EMERGENCY ACTIVATED' : 'Activated', {
+          description:
+            action === 'all'
+              ? 'All emergency measures are now active'
+              : `${toggleDescriptions[action]?.slice(0, 60) || action} has been enabled`,
+        })
+      } else {
+        toast.success(action === 'all' ? 'All Emergencies Cleared' : 'Deactivated', {
+          description:
+            action === 'all'
+              ? 'System returned to normal operation'
+              : `${toggleDescriptions[action]?.slice(0, 60) || action} has been disabled`,
+        })
+      }
+      fetchData()
     } catch {
       toast.error('Error', { description: 'Failed to toggle' })
     } finally {
@@ -137,31 +154,32 @@ export default function EmergencyPanel() {
     }
   }
 
-  const handleGlobalConfirm = async (enable: boolean) => {
-    setConfirmGlobal(false)
-    setToggling('emergency_global_stop')
-    try {
-      // Toggle all switches
-      await Promise.all(
-        toggles.map((t) =>
-          apiFetch('/api/emergency', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: t.key, enabled: enable }),
-          })
-        )
-      )
-      if (enable) {
-        toast.error('GLOBAL EMERGENCY ACTIVATED', { description: 'All emergency measures are now active' })
-      } else {
-        toast.success('All Emergencies Cleared', { description: 'System returned to normal operation' })
-      }
-      fetchData()
-    } catch {
-      toast.error('Error', { description: 'Failed to execute global action' })
-    } finally {
-      setToggling(null)
+  const handleToggle = (key: string, enabled: boolean) => {
+    if (!enabled) {
+      // Lifting is the dangerous direction: it needs a confirmation and a
+      // recorded reason, exactly like the server requires.
+      setPendingLift(key)
+      setLiftReason('')
+      setConfirmGlobal(true)
+      return
     }
+    void applyChange(key, true)
+  }
+
+  const openGlobalDialog = () => {
+    setPendingLift(globalEnabled ? 'all' : null)
+    setLiftReason('')
+    setConfirmGlobal(true)
+  }
+
+  const handleDialogConfirm = () => {
+    setConfirmGlobal(false)
+    if (pendingLift === null) {
+      // One server-side call engages every control in the right order.
+      void applyChange('all', true)
+      return
+    }
+    void applyChange(pendingLift, false, liftReason.trim())
   }
 
   const globalEnabled = toggles.find((t) => t.key === 'emergency_global_stop')?.enabled ?? false
@@ -243,7 +261,7 @@ export default function EmergencyPanel() {
               size="lg"
               variant={globalEnabled ? 'outline' : 'destructive'}
               className="min-w-[200px] text-base font-bold"
-              onClick={() => setConfirmGlobal(true)}
+              onClick={openGlobalDialog}
               disabled={toggling === 'emergency_global_stop'}
             >
               {toggling === 'emergency_global_stop' ? (
@@ -347,27 +365,52 @@ export default function EmergencyPanel() {
         </CardContent>
       </Card>
 
-      {/* Global Confirmation Dialog */}
+      {/* Confirmation Dialog: activate all, or lift one / all controls */}
       <AlertDialog open={confirmGlobal} onOpenChange={setConfirmGlobal}>
         <AlertDialogContent className="border-red-200">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-red-600 flex items-center gap-2">
               <OctagonAlert className="w-6 h-6" />
-              {globalEnabled ? 'Deactivate All Emergency Measures' : 'Activate Global Emergency Stop'}
+              {pendingLift === null
+                ? 'Activate Global Emergency Stop'
+                : pendingLift === 'all'
+                  ? 'Deactivate All Emergency Measures'
+                  : 'Deactivate Emergency Measure'}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {globalEnabled
-                ? 'This will deactivate ALL emergency measures and return the system to normal operation. Are you sure?'
-                : 'This will activate ALL 8 emergency measures simultaneously. All external communication, GPU jobs, paid services, and API keys will be blocked. This is a CRITICAL action.'}
+              {pendingLift === null
+                ? 'This activates ALL 8 emergency measures in one server-side action: execution, queues and inference stop, queued and running jobs are cancelled, outbound communication, paid providers and API keys are blocked, and every session is revoked. This is a CRITICAL action.'
+                : pendingLift === 'all'
+                  ? 'This lifts every emergency measure and returns the system to normal operation. Cancelled jobs and revoked sessions are not restored.'
+                  : `${toggleDescriptions[pendingLift] ?? pendingLift} will be lifted.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {pendingLift !== null && (
+            <div className="space-y-2">
+              <label htmlFor="emergency-lift-reason" className="text-sm font-medium text-[#172033]">
+                Reason for lifting (recorded in the audit trail)
+              </label>
+              <textarea
+                id="emergency-lift-reason"
+                value={liftReason}
+                onChange={(event) => setLiftReason(event.target.value)}
+                rows={3}
+                placeholder="e.g. Incident INC-204 resolved; outbound channels verified safe"
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+              <p className="text-xs text-[#64748B]">
+                At least {MIN_LIFT_REASON_LENGTH} characters. The server refuses a lift without one.
+              </p>
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => handleGlobalConfirm(!globalEnabled)}
-              className={globalEnabled ? '' : 'bg-red-600 hover:bg-red-700'}
+              onClick={handleDialogConfirm}
+              disabled={pendingLift !== null && liftReason.trim().length < MIN_LIFT_REASON_LENGTH}
+              className={pendingLift === null ? 'bg-red-600 hover:bg-red-700' : ''}
             >
-              {globalEnabled ? 'Deactivate All' : 'Yes, Activate All'}
+              {pendingLift === null ? 'Yes, Activate All' : pendingLift === 'all' ? 'Deactivate All' : 'Deactivate'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

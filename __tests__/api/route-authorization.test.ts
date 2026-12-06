@@ -49,6 +49,9 @@ const mocks = vi.hoisted(() => ({
     delete: vi.fn(),
   },
   crmContact: { findUnique: vi.fn() },
+  // The guard reads the emergency-control state before every mutation. No rows
+  // means no control is engaged; a rejected read makes it fail closed.
+  settingsFindMany: vi.fn(),
 }));
 
 vi.mock('@/lib/api-auth', () => ({ getAuthUser: mocks.getAuthUser }));
@@ -63,6 +66,7 @@ vi.mock('@/lib/db', () => ({
     featureFlag: mocks.featureFlag,
     crmNote: mocks.crmNote,
     crmContact: mocks.crmContact,
+    settings: { findMany: mocks.settingsFindMany },
   },
 }));
 
@@ -104,6 +108,7 @@ async function statusOf(response: Response): Promise<{ status: number; body: any
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.settingsFindMany.mockResolvedValue([]);
   mocks.getAuthUser.mockResolvedValue(null);
   mocks.authenticateV1.mockResolvedValue(null);
   mocks.checkRateLimit.mockResolvedValue({

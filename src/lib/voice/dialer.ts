@@ -17,6 +17,7 @@
  */
 
 import { db } from '@/lib/db'
+import { evaluateHttpEmergency } from '@/lib/governance/http'
 import { campaignExpiryCheck } from './campaign-lifecycle'
 import { prepareCampaignCall, dialCampaignCall, parseCallingHours, localDayStartUtc } from './campaigns'
 
@@ -155,6 +156,14 @@ export async function runCampaignTick(companyId: string, at: Date = new Date()):
 
     let dialed = 0
     for (const contact of dialable) {
+      // Emergency controls at dial time: a communication stop or global stop
+      // engaged mid-tick ends the tick immediately.
+      const emergency = await evaluateHttpEmergency('POST', 'outbound')
+      if (!emergency.allowed) {
+        decisions.push({ campaignId: campaign.id, action: 'skip', reason: emergency.reason })
+        break
+      }
+
       // Full compliance re-check at dial time (DNC may have changed since
       // queueing; calling hours may have closed).
       const prep = await prepareCampaignCall({
