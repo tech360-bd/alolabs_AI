@@ -75,6 +75,11 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Generate isolated SQLite Prisma client for test fixtures
         run: bun run db:generate
+      - name: Initialize the isolated SQLite database for Redis worker side effects
+        # The Redis integration tests spawn independent workers, and Redis
+        # health updates are also persisted through the Prisma InfraService
+        # model. Generating the client alone does not create the SQLite tables.
+        run: bun run db:push:sqlite
       - name: Confirm disposable Redis identity and version
         run: |
           set -euo pipefail

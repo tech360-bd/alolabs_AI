@@ -1,0 +1,11 @@
+=== post-remediation pass 1 started 2026-12-05T05:54:21Z ===
+STEP=01-identity EXIT=0 DURATION_S=0 LOG=artifacts/verification/pr108-post-remediation/pass1/01-identity.txt
+STEP=02-changed-files EXIT=0 DURATION_S=0 LOG=artifacts/verification/pr108-post-remediation/pass1/02-changed-files.txt
+STEP=03-targeted-tests EXIT=0 DURATION_S=4 LOG=artifacts/verification/pr108-post-remediation/pass1/03-targeted-tests.txt
+STEP=04-validators EXIT=0 DURATION_S=0 LOG=artifacts/verification/pr108-post-remediation/pass1/04-validators.txt
+STEP=05-preservation EXIT=0 DURATION_S=1 LOG=artifacts/verification/pr108-post-remediation/pass1/05-preservation.txt
+STEP=06-typechecks EXIT=0 DURATION_S=73 LOG=artifacts/verification/pr108-post-remediation/pass1/06-typechecks.txt
+FAILED_STEPS=0
+=== post-remediation pass 1 finished 2026-12-05T05:55:39Z ===
+STEP=07-f14-after EXIT=0 LOG=artifacts/verification/pr108-post-remediation/pass1/07-f14-after.txt (written after this summary; symmetric after-state for F-14)
+STEP=08-exposure-state EXIT=0 LOG=artifacts/verification/pr108-post-remediation/pass1/08-exposure-state.txt (written after this summary; local read-only counts for J1–J4)

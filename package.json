@@ -175,7 +175,8 @@
     "deepmerge-ts": "^8.0.0",
     "effect": "^3.20.0",
     "ws": "^8.23.1",
-    "engine.io": "^6.6.13"
+    "engine.io": "^6.6.13",
+    "cross-spawn": "^7.1.2"
   },
   "workspaces": [
     "mini-services/queue-service",

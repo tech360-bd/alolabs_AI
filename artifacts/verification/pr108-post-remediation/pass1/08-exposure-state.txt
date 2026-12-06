@@ -1,0 +1,25 @@
+# Pass 1 — exposure state for the J1–J4 assessment, cwd /home/user/alolabs_AI, 2026-12-05T05:58:45Z
+# Local, read-only. Counts only: no address, address value or personal datum is printed.
+
+## tracked entries at HEAD 2f724b1cd697 and presence in the working tree
+download/alolabs-aismh-full-project.zip entries_in_HEAD=1 worktree=present
+download/alolabs-agent-hub-2000-agents-production.tar.gz entries_in_HEAD=1 worktree=present
+audit/alo-labs entries_in_HEAD=36 worktree=present
+docs/phase0/resource-evidence.json entries_in_HEAD=1 worktree=present
+download/ total tracked entries at HEAD: 21
+audit/alo-labs total tracked entries at HEAD: 36
+
+## blob ids on origin/main and on the PR head (identical blobs = same content)
+origin/main download/alolabs-aismh-full-project.zip -> 753f520d4aba
+origin/main download/alolabs-agent-hub-2000-agents-production.tar.gz -> 87a1962046ad
+origin/main audit/alo-labs/.env.example -> 26e173b42205
+f2ea8e3 download/alolabs-aismh-full-project.zip -> 753f520d4aba
+f2ea8e3 download/alolabs-agent-hub-2000-agents-production.tar.gz -> 87a1962046ad
+f2ea8e3 audit/alo-labs/.env.example -> 26e173b42205
+
+## origin-address occurrences in tracked files at HEAD (counts only)
+DEPLOY_AUTOLIVE_VERIFICATION.md:2
+audit/alo-labs/.env.example:4
+audit/alo-labs/DEPLOYMENT.md:3
+audit/alo-labs/docker-compose.yml:1
+(end of list)

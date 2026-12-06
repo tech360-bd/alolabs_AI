@@ -1,0 +1,17 @@
+# Dependency audits, 2026-12-05T06:13:06Z
+## bun audit --audit-level=critical
+bun audit v1.3.4 (5eb2145b)
+bun-audit-critical exit=0
+## npm audit --omit=dev --audit-level=moderate (ci.yml:89, deploy.yml:63)
+found 0 vulnerabilities
+npm-audit-gate exit=0
+## npm audit --json (summary; exit 1 is expected while the dev-only low advisory is open)
+npm-audit-json exit=1
+{"info":0,"low":1,"moderate":0,"high":0,"critical":0,"total":1}
+minimatch low 11.0.6 - 11.0.9 ["node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch"] fixAvailable=true
+## npm ls cross-spawn
+alolabs-agentos@1.0.0 /home/user/alolabs_AI
+`-- eslint@9.39.5
+  `-- cross-spawn@7.1.2 overridden
+
+npm-ls exit=0

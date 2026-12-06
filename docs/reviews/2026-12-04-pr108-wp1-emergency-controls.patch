@@ -1,0 +1,3946 @@
+diff --git a/__tests__/integration/voice-campaigns.test.ts b/__tests__/integration/voice-campaigns.test.ts
+index 0f76c1d..c33f254 100644
+--- a/__tests__/integration/voice-campaigns.test.ts
++++ b/__tests__/integration/voice-campaigns.test.ts
+@@ -16,6 +16,12 @@ let callSeq = 0
+ 
+ vi.mock('@/lib/db', () => ({
+   db: {
++    // `startCall` consults the emergency-control state before dialling (the
++    // communication stop must reach every outbound path, not only the HTTP
++    // routes). No rows means no control is engaged.
++    settings: {
++      findMany: async () => [],
++    },
+     dncEntry: {
+       findMany: async () => store.dncEntry,
+     },
+diff --git a/__tests__/security/emergency-communication-stop.test.ts b/__tests__/security/emergency-communication-stop.test.ts
+new file mode 100644
+index 0000000..230cb3c
+--- /dev/null
++++ b/__tests__/security/emergency-communication-stop.test.ts
+@@ -0,0 +1,886 @@
++// @vitest-environment node
++/**
++ * The emergency-stop bypasses behind PR #108 findings F-02 and F-03.
++ *
++ * F-02: `stop_communication` was readable by the HTTP gate but nothing on the
++ *        outbound paths consulted it — an agent could keep replying on WhatsApp,
++ *        dialling, emailing the house address, mailing recovery codes, firing
++ *        tenant webhooks, pushing operator notifications and sending SMS while
++ *        the control was engaged.
++ * F-03: the queue-service socket handler wrote `queueItem` rows directly, so a
++ *        stopped queue still accepted work over the socket.
++ *
++ * Each test drives a real entry point — a route handler, a service, a socket
++ * handler — against a real SQLite database with the production emergency-state
++ * loader, and asserts that engaging the control stops the side effect while
++ * leaving the internal record (lead, notification, delivery log) intact.
++ * Nothing here is mocked except the network boundary and the mail transport.
++ */
++
++import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
++import { createHash } from 'node:crypto';
++import { createServer as createNetServer } from 'node:net';
++import type { Server as HttpServer } from 'node:http';
++import type { AddressInfo } from 'node:net';
++import type { Socket } from 'socket.io-client';
++import type { PrismaClient } from '@prisma/client';
++import { NextRequest } from 'next/server';
++import { createRealDb, seedCompany, type RealDb } from '../helpers/real-db';
++import { createSessionToken } from '@/lib/auth';
++import { setEmergencyControl } from '@/lib/governance/emergency';
++import { resetGovernanceStateCache } from '@/lib/governance/emergency-state';
++
++// ─── Boundaries ──────────────────────────────────────────────────────────────
++
++/** The session the route handlers authenticate with (cookie) or read (bearer). */
++const auth = vi.hoisted(() => ({ token: '' }));
++
++/** The mail transport: a real SMTP connection is the one thing a test may not open. */
++const smtp = vi.hoisted(() => ({ send: vi.fn(async () => ({ success: true })) }));
++
++/** The HTTP server the queue-service entry script creates at import time. */
++const queueServer = vi.hoisted(() => ({ servers: [] as HttpServer[] }));
++
++// `requireCompanyAuth()` reads the session cookie through `next/headers`, which
++// only exists inside a request scope; the cookie carries a real session token.
++vi.mock('next/headers', () => ({
++  headers: async () => new Headers(),
++  cookies: async () => ({
++    get: (name: string) => (name === 'session-token' && auth.token ? { name, value: auth.token } : undefined),
++  }),
++}));
++
++vi.mock('@/lib/email/smtp', () => ({
++  SMTPEmailService: class {
++    send = smtp.send;
++  },
++}));
++
++// The webhook dispatcher validates the target with DNS pinning. The property
++// under test is the emergency gate, not SSRF, so the network boundary is faked.
++// The rest of the module (the URL guard the connectors use) stays real.
++vi.mock('@/lib/security/ssrf', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('@/lib/security/ssrf')>();
++  return {
++    ...actual,
++    checkSsrf: vi.fn(async () => ({ allowed: true })),
++    checkRedirectSsrf: vi.fn(async () => ({ allowed: true })),
++    fetchWithPinnedDns: vi.fn(async () => new Response('ok', { status: 200 })),
++  };
++});
++
++// The queue-service entry script creates its HTTP server at module scope and
++// starts listening on import. Capturing `createServer` lets the test close that
++// server afterwards instead of leaving a port bound in the worker.
++vi.mock('http', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('node:http')>();
++  const create = actual.createServer as unknown as (...args: unknown[]) => HttpServer;
++  return {
++    ...actual,
++    createServer: (...args: unknown[]) => {
++      const server = create(...args);
++      queueServer.servers.push(server);
++      return server;
++    },
++  };
++});
++
++// ─── Fixture ─────────────────────────────────────────────────────────────────
++
++let real: RealDb;
++let db: PrismaClient;
++let companyId: string;
++
++const OWNER = { userId: 'f02-owner', email: 'owner@f02.test', role: 'super_admin', name: 'F02 Owner' };
++const LIFT = 'F-02 regression test: channel verified, lifting control';
++const SERVICE_TOKEN = 'f03-queue-service-token-0123456789abcdef0123456789';
++
++/** Flip a control, then make sure the very next read in this process sees it. */
++async function engage(control: string) {
++  await setEmergencyControl({ control, enabled: true, actor: OWNER });
++  resetGovernanceStateCache();
++}
++
++/** Leave the next test with no control engaged and no state left over. */
++async function clearControls() {
++  await db.settings.deleteMany({ where: { key: { startsWith: 'emergency' } } });
++  resetGovernanceStateCache();
++}
++
++beforeAll(async () => {
++  real = await createRealDb('f02-communication-stop');
++  db = real.db;
++  const company = await seedCompany(db, 'F02');
++  companyId = company.id;
++  await db.user.create({
++    data: { id: OWNER.userId, email: OWNER.email, name: OWNER.name, role: 'super_admin', passwordHash: 'x', isActive: true },
++  });
++  await db.companyUser.create({ data: { userId: OWNER.userId, companyId, role: 'owner' } });
++  // The account the password-recovery tests address. `passwordHash` is a
++  // required column; the value is irrelevant because recovery never checks it.
++  await db.user.create({
++    data: { id: 'f02-reset-user', email: 'reset-me@f02.test', name: 'Reset Me', role: 'member', passwordHash: 'x', isActive: true },
++  });
++  auth.token = await createSessionToken(OWNER.userId);
++}, 90_000);
++
++afterAll(async () => {
++  await real?.cleanup();
++});
++
++beforeEach(async () => {
++  await clearControls();
++  await db.settings.deleteMany({ where: { key: { startsWith: 'whatsapp:' } } });
++  await db.settings.deleteMany({ where: { key: { startsWith: 'recovery:v2:' } } });
++  smtp.send.mockClear();
++});
++
++afterEach(() => {
++  vi.unstubAllEnvs();
++  vi.unstubAllGlobals();
++  resetGovernanceStateCache();
++});
++
++function jsonRequest(url: string, body: unknown, headers: Record<string, string> = {}) {
++  return new NextRequest(url, {
++    method: 'POST',
++    headers: { 'content-type': 'application/json', ...headers },
++    body: JSON.stringify(body),
++  });
++}
++
++async function responseBody(response: Response): Promise<Record<string, unknown>> {
++  const text = await response.text();
++  try {
++    return JSON.parse(text) as Record<string, unknown>;
++  } catch {
++    return { raw: text };
++  }
++}
++
++/** A 503 from the shared emergency gate: retry-after, stable code, named control. */
++async function expectEmergencyStop(response: Response, control: string) {
++  expect(response.status).toBe(503);
++  expect(response.headers.get('retry-after')).toBe('60');
++  expect(await responseBody(response)).toMatchObject({
++    error: { code: 'emergency_stop', details: { control } },
++    success: false,
++  });
++}
++
++/** An outage of the emergency-state table: every gate must fail closed. */
++function settingsOutage() {
++  const outage = vi.spyOn(db.settings, 'findMany').mockRejectedValue(new Error('settings table unavailable'));
++  resetGovernanceStateCache();
++  return outage;
++}
++
++// ─── F-02 · WhatsApp inbox reply ─────────────────────────────────────────────
++
++describe('F-02 · WhatsApp inbox reply', () => {
++  const phoneNumberId = '15550001111';
++  const contact = '+8801700000001';
++
++  async function seedConversation(): Promise<string> {
++    await db.settings.create({
++      data: {
++        key: 'whatsapp:numbers',
++        type: 'json',
++        value: JSON.stringify([{ phoneNumberId, accessToken: 'test-token', isDefault: true, companyId }]),
++      },
++    });
++    const { recordInboundMessage } = await import('@/lib/whatsapp/inbox');
++    return recordInboundMessage({ phoneNumberId, contact, content: 'hello', messageId: 'wamid.f02' });
++  }
++
++  function reply(conversationId: string, text: string) {
++    return import('@/app/api/whatsapp/inbox/[id]/route').then(({ POST }) =>
++      POST(jsonRequest('https://alolabs.test/api/whatsapp/inbox/1', { text }), {
++        params: Promise.resolve({ id: conversationId }),
++      }),
++    );
++  }
++
++  it('sends the reply normally, and sends nothing while communication is stopped', async () => {
++    const conversationId = await seedConversation();
++    const fetchSpy = vi.fn(
++      async () =>
++        new Response(JSON.stringify({ messaging_product: 'whatsapp', messages: [{ id: 'wamid.reply' }] }), {
++          status: 200,
++          headers: { 'content-type': 'application/json' },
++        }),
++    );
++    vi.stubGlobal('fetch', fetchSpy);
++
++    const inbound = await db.conversationMessage.count();
++    const sent = await reply(conversationId, 'Thanks for reaching out');
++    expect(sent.status).toBe(201);
++    expect(await responseBody(sent)).toMatchObject({ success: true, messageId: 'wamid.reply' });
++    expect(fetchSpy).toHaveBeenCalledTimes(1);
++    expect(await db.conversationMessage.count()).toBe(inbound + 1);
++
++    await engage('stop_communication');
++    const stopped = await reply(conversationId, 'One more thing');
++    await expectEmergencyStop(stopped, 'stop_communication');
++    // Nothing left the platform and nothing was written as if it had.
++    expect(fetchSpy).toHaveBeenCalledTimes(1);
++    expect(await db.conversationMessage.count()).toBe(inbound + 1);
++  });
++
++  it('fails closed when the emergency state cannot be read', async () => {
++    const conversationId = await seedConversation();
++    const fetchSpy = vi.fn(async () => new Response('{}', { status: 200 }));
++    vi.stubGlobal('fetch', fetchSpy);
++    const outage = settingsOutage();
++    try {
++      const response = await reply(conversationId, 'hi');
++      await expectEmergencyStop(response, 'state_unavailable');
++      expect(fetchSpy).not.toHaveBeenCalled();
++    } finally {
++      // Always lift the outage: a failed assertion must not make every later
++      // test in this file read an unreadable emergency state.
++      outage.mockRestore();
++      resetGovernanceStateCache();
++    }
++  });
++
++  it('still answers 401 to an anonymous caller, whatever the emergency state', async () => {
++    const conversationId = await seedConversation();
++    const saved = auth.token;
++    auth.token = '';
++    try {
++      const anonymous = await reply(conversationId, 'hi');
++      expect(anonymous.status).toBe(401);
++      await engage('stop_communication');
++      expect((await reply(conversationId, 'hi')).status).toBe(401);
++    } finally {
++      auth.token = saved;
++    }
++  });
++});
++
++// ─── F-02 · voice dialling ───────────────────────────────────────────────────
++
++describe('F-02 · voice dialling', () => {
++  const dial = {
++    companyId: '',
++    direction: 'outbound' as const,
++    from: '+15550002222',
++    to: '+8801700000002',
++    provider: 'sandbox',
++    sandboxBehavior: 'answer' as const,
++  };
++
++  it('startCall creates no call session while communication is stopped', async () => {
++    const { startCall } = await import('@/lib/voice/call-service');
++    const input = { ...dial, companyId };
++
++    const started = await startCall(input);
++    expect(started.id).toBeTruthy();
++    expect(started.simulated).toBe(true);
++
++    await engage('stop_communication');
++    const sessions = await db.callSession.count();
++    const events = await db.callEvent.count();
++    await expect(startCall(input)).rejects.toMatchObject({
++      name: 'EmergencyStopError',
++      status: 503,
++      code: 'emergency_stop',
++    });
++    // The gate runs before the session row, so a stop leaves nothing to reconcile.
++    expect(await db.callSession.count()).toBe(sessions);
++    expect(await db.callEvent.count()).toBe(events);
++  });
++
++  it('startCall refuses during a global stop, in read-only mode, and when the state is unreadable', async () => {
++    const { startCall } = await import('@/lib/voice/call-service');
++    const input = { ...dial, companyId };
++
++    await engage('global_stop');
++    await expect(startCall(input)).rejects.toMatchObject({ code: 'emergency_stop' });
++    await clearControls();
++
++    await engage('read_only');
++    await expect(startCall(input)).rejects.toMatchObject({ code: 'emergency_stop' });
++    await clearControls();
++
++    const outage = settingsOutage();
++    try {
++      await expect(startCall(input)).rejects.toMatchObject({ code: 'emergency_stop' });
++    } finally {
++      outage.mockRestore();
++      resetGovernanceStateCache();
++    }
++  });
++
++  it('does not over-gate: an unrelated control leaves the dialler working', async () => {
++    const { startCall } = await import('@/lib/voice/call-service');
++    await engage('stop_queues');
++    const started = await startCall({ ...dial, companyId });
++    expect(started.id).toBeTruthy();
++  });
++
++  it('the manual dial route answers 503 before it touches the database', async () => {
++    const { POST } = await import('@/app/api/voice/calls/route');
++    await engage('stop_communication');
++    const sessions = await db.callSession.count();
++    const response = await POST(jsonRequest('https://alolabs.test/api/voice/calls', { to: '+8801700000002' }));
++    await expectEmergencyStop(response, 'stop_communication');
++    expect(await db.callSession.count()).toBe(sessions);
++  });
++
++  it('the v1 dial route answers 503 with the v1 error envelope', async () => {
++    const { POST } = await import('@/app/api/v1/voice/calls/route');
++    await engage('stop_communication');
++    const sessions = await db.callSession.count();
++    const response = await POST(
++      jsonRequest(
++        'https://alolabs.test/api/v1/voice/calls',
++        { to: '+8801700000002' },
++        { authorization: `Bearer ${auth.token}` },
++      ),
++    );
++    expect(response.status).toBe(503);
++    expect(await responseBody(response)).toMatchObject({
++      success: false,
++      error: { code: 'EMERGENCY_STOP' },
++    });
++    expect(await db.callSession.count()).toBe(sessions);
++  });
++
++  // The route-level check and the service chokepoint read the state at
++  // different moments, and in production often in different processes: a stop
++  // engaged between the two must still reach the caller as the same refusal.
++  // Both wrappers are exercised with the service throwing directly.
++
++  it('the voice route wrapper turns a service-layer refusal into the canonical 503', async () => {
++    const { withCompany } = await import('@/lib/voice/api-helpers');
++    const { EmergencyStopError } = await import('@/lib/governance/http');
++
++    const response = await withCompany(async () => {
++      throw new EmergencyStopError({
++        allowed: false,
++        control: 'stop_communication',
++        reason: 'External communication is suspended platform-wide.',
++      });
++    });
++
++    await expectEmergencyStop(response, 'stop_communication');
++  });
++
++  it('the v1 wrapper turns a service-layer refusal into the v1 503 envelope', async () => {
++    const { v1Handler } = await import('@/lib/v1');
++    const { EmergencyStopError } = await import('@/lib/governance/http');
++
++    const handler = v1Handler(async () => {
++      throw new EmergencyStopError({
++        allowed: false,
++        control: 'stop_communication',
++        reason: 'External communication is suspended platform-wide.',
++      });
++    });
++    const response = await handler(
++      jsonRequest(
++        'https://alolabs.test/api/v1/voice/calls',
++        { to: '+8801700000002' },
++        { authorization: `Bearer ${auth.token}` },
++      ),
++    );
++
++    expect(response.status).toBe(503);
++    expect(response.headers.get('retry-after')).toBe('60');
++    expect(await responseBody(response)).toMatchObject({
++      success: false,
++      error: { code: 'emergency_stop', details: { control: 'stop_communication' } },
++    });
++  });
++});
++
++// ─── F-02 · public contact form ──────────────────────────────────────────────
++
++describe('F-02 · public contact form', () => {
++  const submission = {
++    name: 'Alo Customer',
++    email: 'customer@example.test',
++    company: 'Customer Co',
++    message: 'We would like a demo of the platform.',
++  };
++
++  async function seedMailAccount() {
++    const value = JSON.stringify({
++      email: 'hello@alolabs.test',
++      smtp: { host: 'smtp.alolabs.test', port: 587 },
++      auth: { user: 'hello@alolabs.test', pass: 'not-a-real-secret' },
++      isActive: true,
++    });
++    await db.settings.upsert({
++      where: { key: 'email:account:primary' },
++      create: { key: 'email:account:primary', type: 'json', value },
++      update: { value },
++    });
++  }
++
++  const submit = () =>
++    import('@/app/api/public/contact/route').then(({ POST }) =>
++      POST(jsonRequest('https://alolabs.test/api/public/contact', submission)),
++    );
++
++  beforeEach(async () => {
++    await db.crmNote.deleteMany({});
++    await db.crmContact.deleteMany({});
++  });
++
++  it('records the lead and notifies the house address when nothing is engaged', async () => {
++    await seedMailAccount();
++    const response = await submit();
++    expect(response.status).toBe(200);
++    expect(await responseBody(response)).toMatchObject({ ok: true, delivered: true });
++    expect(await db.crmContact.count()).toBe(1);
++    expect(smtp.send).toHaveBeenCalledTimes(1);
++  });
++
++  it('records the lead but sends no notification while communication is stopped', async () => {
++    await seedMailAccount();
++    await engage('stop_communication');
++    const response = await submit();
++    expect(response.status).toBe(200);
++    const body = await responseBody(response);
++    expect(body).toMatchObject({ ok: true, delivered: false });
++    // The public reply names no control: an anonymous caller is told the lead
++    // was recorded, not that an incident is on.
++    expect(JSON.stringify(body)).not.toMatch(/emergency|stop_communication|global_stop|read.only/i);
++    expect(smtp.send).not.toHaveBeenCalled();
++    // A stop on outbound mail must not lose the enquiry.
++    expect(await db.crmContact.count()).toBe(1);
++    expect(await db.crmNote.count()).toBe(1);
++  });
++
++  it('refuses the submission with a generic 503 during a global stop, and records nothing', async () => {
++    await seedMailAccount();
++    await engage('global_stop');
++    const response = await submit();
++    expect(response.status).toBe(503);
++    expect(response.headers.get('retry-after')).toBe('60');
++    const body = await responseBody(response);
++    expect(body).toMatchObject({ ok: false });
++    expect(JSON.stringify(body)).not.toMatch(/emergency|stop_communication|global_stop|read.only/i);
++    expect(await db.crmContact.count()).toBe(0);
++    expect(smtp.send).not.toHaveBeenCalled();
++  });
++});
++
++// ─── F-02 · password reset ───────────────────────────────────────────────────
++
++describe('F-02 · password reset', () => {
++  const email = 'reset-me@f02.test';
++  const tokenKey = `recovery:v2:${createHash('sha256').update(email).digest('hex')}`;
++
++  const requestReset = (address: string) =>
++    import('@/app/api/auth/password-reset/route').then(({ POST }) =>
++      POST(jsonRequest('https://alolabs.test/api/auth/password-reset', { email: address })),
++    );
++
++  beforeEach(() => {
++    vi.stubEnv('SMTP_HOST', 'smtp.alolabs.test');
++    vi.stubEnv('SMTP_USER', 'hello@alolabs.test');
++    vi.stubEnv('SMTP_PASS', 'not-a-real-secret');
++  });
++
++  it('mints no recovery code and sends no mail while communication is stopped', async () => {
++    const started = await requestReset(email);
++    expect(started.status).toBe(200);
++    expect(await db.settings.findUnique({ where: { key: tokenKey } })).not.toBeNull();
++    expect(smtp.send).toHaveBeenCalledTimes(1);
++
++    await engage('stop_communication');
++    const stopped = await requestReset(email);
++    expect(stopped.status).toBe(503);
++    expect(stopped.headers.get('retry-after')).toBe('60');
++    const body = await responseBody(stopped);
++    expect(body).toMatchObject({ success: false, error: 'SERVICE_UNAVAILABLE' });
++    expect(JSON.stringify(body)).not.toMatch(/emergency|stop_communication|global_stop|read.only/i);
++    // The code that existed is untouched and no second one was minted: the
++    // refusal happens before a credential is created.
++    expect(smtp.send).toHaveBeenCalledTimes(1);
++    expect(await db.settings.count({ where: { key: tokenKey } })).toBe(1);
++  });
++
++  it('does not reveal whether the address exists while stopped', async () => {
++    await engage('stop_communication');
++
++    const known = await requestReset(email);
++    const unknown = await requestReset('nobody@f02.test');
++    expect(known.status).toBe(503);
++    expect(unknown.status).toBe(503);
++    expect(await responseBody(known)).toEqual(await responseBody(unknown));
++    expect(smtp.send).not.toHaveBeenCalled();
++  });
++
++  it('refuses during a global stop before it looks at the address', async () => {
++    await engage('global_stop');
++    const response = await requestReset('nobody@f02.test');
++    expect(response.status).toBe(503);
++    expect(await responseBody(response)).toMatchObject({ error: 'SERVICE_UNAVAILABLE' });
++    expect(await db.settings.count({ where: { key: { startsWith: 'recovery:v2:' } } })).toBe(0);
++  });
++
++  it('refuses to rotate the password with a valid code during a global stop, and keeps the code', async () => {
++    // The other half of the endpoint: nothing is sent here, so only the
++    // state-changing gate stands between a stop and a rotated credential.
++    const { POST } = await import('@/app/api/auth/password-reset/route');
++    const code = 'a'.repeat(64);
++    await db.settings.create({
++      data: { key: tokenKey, value: createHash('sha256').update(code).digest('hex'), type: 'string' },
++    });
++    const before = await db.user.findUniqueOrThrow({ where: { email }, select: { passwordHash: true } });
++    const body = { email, token: code, newPassword: 'Str0ng-Passw0rd!x9' };
++
++    await engage('global_stop');
++    const refused = await POST(jsonRequest('https://alolabs.test/api/auth/password-reset', body));
++    expect(refused.status).toBe(503);
++    expect(refused.headers.get('retry-after')).toBe('60');
++    expect(await responseBody(refused)).toMatchObject({ success: false, error: 'SERVICE_UNAVAILABLE' });
++    expect(await db.settings.count({ where: { key: tokenKey } })).toBe(1);
++    expect(
++      (await db.user.findUniqueOrThrow({ where: { email }, select: { passwordHash: true } })).passwordHash,
++    ).toBe(before.passwordHash);
++
++    // With the control lifted the same request succeeds and consumes the code.
++    await clearControls();
++    const applied = await POST(jsonRequest('https://alolabs.test/api/auth/password-reset', body));
++    expect(applied.status).toBe(200);
++    expect(await db.settings.count({ where: { key: tokenKey } })).toBe(0);
++    expect(
++      (await db.user.findUniqueOrThrow({ where: { email }, select: { passwordHash: true } })).passwordHash,
++    ).not.toBe(before.passwordHash);
++  });
++});
++
++// ─── F-02 · webhook dispatcher ───────────────────────────────────────────────
++
++describe('F-02 · webhook dispatcher', () => {
++  const event = { eventType: 'agent.completed', companyId: '', payload: { agentId: 'a1' } };
++
++  async function seedWebhook(url = 'https://hooks.customer.test/events') {
++    return db.webhookConfig.create({
++      data: { companyId, name: `Customer endpoint ${url}`, url, events: '["agent.completed"]' },
++    });
++  }
++
++  it('delivers normally, then records a failed delivery and makes no request while stopped', async () => {
++    const { dispatchToWebhook } = await import('@/lib/webhooks/dispatcher');
++    const { fetchWithPinnedDns } = await import('@/lib/security/ssrf');
++    const post = vi.mocked(fetchWithPinnedDns);
++    post.mockClear();
++    const config = await seedWebhook();
++
++    const sent = await dispatchToWebhook(config.id, { ...event, companyId });
++    expect(sent).toMatchObject({ delivered: true, attempts: 1 });
++    expect(post).toHaveBeenCalledTimes(1);
++    expect(await db.webhookDeliveryLog.count({ where: { webhookId: config.id } })).toBe(1);
++
++    await engage('stop_communication');
++    const stopped = await dispatchToWebhook(config.id, { ...event, companyId });
++    expect(stopped).toMatchObject({ delivered: false, attempts: 0 });
++    expect(stopped.lastError).toMatch(/communication is suspended/i);
++    expect(post).toHaveBeenCalledTimes(1);
++
++    // The refusal is observable: a failed delivery row, not a silent drop.
++    const failed = await db.webhookDeliveryLog.findFirstOrThrow({
++      where: { webhookId: config.id },
++      orderBy: { createdAt: 'desc' },
++    });
++    expect(failed).toMatchObject({ status: 'failed', attempts: 0, lastError: stopped.lastError });
++  });
++
++  it('checks the tenant before the emergency state, so the reason never crosses tenants', async () => {
++    const { dispatchToWebhook } = await import('@/lib/webhooks/dispatcher');
++    const config = await seedWebhook('https://hooks.other-tenant.test/events');
++    await engage('stop_communication');
++
++    const result = await dispatchToWebhook(config.id, { ...event, companyId: 'some-other-company' });
++    expect(result).toMatchObject({ delivered: false, lastError: 'tenant mismatch' });
++    expect(await db.webhookDeliveryLog.count({ where: { webhookId: config.id } })).toBe(0);
++
++    const missing = await dispatchToWebhook('does-not-exist', { ...event, companyId });
++    expect(missing).toMatchObject({ delivered: false, lastError: 'webhook inactive or not found' });
++  });
++});
++
++// ─── F-02 · operator notifications ───────────────────────────────────────────
++
++describe('F-02 · operator notifications', () => {
++  const notify = (dedupeKey: string) =>
++    import('@/lib/notifications/operator').then(({ notifyOperator }) =>
++      notifyOperator({
++        companyId,
++        type: 'run.failed',
++        title: 'Budget threshold reached',
++        message: 'Spend passed 80% of the monthly cap.',
++        dedupeKey,
++      }),
++    );
++
++  beforeEach(() => {
++    vi.stubEnv('OPERATOR_WEBHOOK_URL', 'https://ops.example.test/hook');
++  });
++
++  it('stores the notification but pushes nothing while communication is stopped', async () => {
++    const fetchSpy = vi.fn(async () => new Response('ok', { status: 200 }));
++    vi.stubGlobal('fetch', fetchSpy);
++
++    const first = await notify('f02-first');
++    expect(first).toMatchObject({ created: true, delivery: 'delivered' });
++    expect(fetchSpy).toHaveBeenCalledTimes(1);
++
++    await engage('stop_communication');
++    const second = await notify('f02-second');
++    // The in-app record is written either way: it is what the dashboard reads.
++    expect(second).toMatchObject({ created: true, delivery: 'skipped' });
++    expect(fetchSpy).toHaveBeenCalledTimes(1);
++
++    const stored = await db.notification.findUniqueOrThrow({ where: { id: second.id! } });
++    expect(JSON.parse(stored.metadata!).delivery.lastError).toMatch(/communication is suspended/i);
++
++    // ...and the suppression is recoverable: once the control is lifted the
++    // retry path pushes exactly the notification that was held back.
++    await setEmergencyControl({ control: 'stop_communication', enabled: false, reason: LIFT, actor: OWNER });
++    resetGovernanceStateCache();
++    const { retryFailedDeliveries } = await import('@/lib/notifications/operator');
++    expect(await retryFailedDeliveries(companyId)).toEqual({ retried: 1, delivered: 1 });
++    expect(fetchSpy).toHaveBeenCalledTimes(2);
++  });
++
++  it('stores the notification and pushes nothing when no webhook is configured', async () => {
++    vi.stubEnv('OPERATOR_WEBHOOK_URL', '');
++    const fetchSpy = vi.fn(async () => new Response('ok', { status: 200 }));
++    vi.stubGlobal('fetch', fetchSpy);
++    const result = await notify('f02-no-webhook');
++    expect(result).toMatchObject({ created: true, delivery: 'skipped' });
++    expect(fetchSpy).not.toHaveBeenCalled();
++  });
++});
++
++// ─── F-02 · httpSMS connector ────────────────────────────────────────────────
++
++describe('F-02 · httpSMS connector', () => {
++  it('refuses to send, with a 503 result, while communication is stopped', async () => {
++    const { httpsmsSendSms } = await import('@/lib/integrations');
++    const fetchSpy = vi.fn(
++      async () =>
++        new Response(JSON.stringify({ id: 'm1', status: 'queued' }), {
++          status: 200,
++          headers: { 'content-type': 'application/json' },
++        }),
++    );
++    vi.stubGlobal('fetch', fetchSpy);
++    const ctx = {
++      companyId,
++      credential: {
++        baseUrl: 'https://crm.example.com',
++        apiKey: 'test-key',
++        extras: { ownerPhoneNumber: '+8801700000000' },
++      },
++    } as never;
++
++    const sent = await httpsmsSendSms(ctx, { to: '+8801700000003', content: 'Your code is 123456' });
++    expect(sent.ok).toBe(true);
++    expect(fetchSpy).toHaveBeenCalledTimes(1);
++
++    await engage('stop_communication');
++    const stopped = await httpsmsSendSms(ctx, { to: '+8801700000003', content: 'Your code is 123456' });
++    expect(stopped).toMatchObject({ ok: false, httpStatus: 503 });
++    expect(stopped.error).toMatch(/communication is suspended/i);
++    expect(fetchSpy).toHaveBeenCalledTimes(1);
++  });
++});
++
++// ─── F-03 · queue-service socket enqueue ─────────────────────────────────────
++
++describe('F-03 · queue-service socket enqueue', () => {
++  let server: HttpServer | undefined;
++  let port = 0;
++
++  async function freePort(): Promise<number> {
++    const probe = createNetServer();
++    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
++    const address = probe.address() as AddressInfo;
++    await new Promise<void>((resolve) => probe.close(() => resolve()));
++    return address.port;
++  }
++
++  async function waitForListening(target: HttpServer): Promise<void> {
++    if (target.listening) return;
++    await new Promise<void>((resolve, reject) => {
++      const timer = setTimeout(() => reject(new Error('queue-service did not start listening')), 10_000);
++      target.once('listening', () => {
++        clearTimeout(timer);
++        resolve();
++      });
++      target.once('error', (error) => {
++        clearTimeout(timer);
++        reject(error);
++      });
++    });
++  }
++
++  beforeAll(async () => {
++    port = await freePort();
++    vi.stubEnv('QUEUE_PORT', String(port));
++    vi.stubEnv('SOCKET_BIND_HOST', '127.0.0.1');
++    await import('../../mini-services/queue-service/index');
++    server = queueServer.servers.at(-1);
++    expect(server, 'the queue-service entry script did not create an HTTP server').toBeDefined();
++    await waitForListening(server!);
++  }, 60_000);
++
++  afterAll(async () => {
++    if (server?.listening) {
++      server.closeAllConnections?.();
++      await new Promise<void>((resolve) => server!.close(() => resolve()));
++    }
++  });
++
++  async function connect(): Promise<Socket> {
++    // The service token is read from the environment on every handshake.
++    vi.stubEnv('QUEUE_SERVICE_TOKEN', SERVICE_TOKEN);
++    const { io: client } = await import('socket.io-client');
++    const socket = client(`http://127.0.0.1:${port}`, {
++      path: '/queue/socket.io',
++      transports: ['websocket'],
++      forceNew: true,
++      auth: { token: SERVICE_TOKEN },
++    });
++    await new Promise<void>((resolve, reject) => {
++      const timer = setTimeout(() => reject(new Error('socket connect timeout')), 10_000);
++      socket.once('connect', () => {
++        clearTimeout(timer);
++        resolve();
++      });
++      socket.once('connect_error', (error) => {
++        clearTimeout(timer);
++        reject(error);
++      });
++    });
++    return socket;
++  }
++
++  function enqueue(socket: Socket, queue: string, jobType: string): Promise<{ id?: string; error?: string }> {
++    return new Promise((resolve) => {
++      const timer = setTimeout(() => resolve({ error: 'TIMEOUT' }), 10_000);
++      const done = (value: { id?: string; error?: string }) => {
++        clearTimeout(timer);
++        socket.off('job:queued', onQueued);
++        socket.off('job:error', onError);
++        resolve(value);
++      };
++      const onQueued = (payload: { item: { id: string } }) => done({ id: payload.item.id });
++      const onError = (payload: { error?: string }) => done({ error: payload.error });
++      socket.on('job:queued', onQueued);
++      socket.on('job:error', onError);
++      socket.emit('job:enqueue', { queue, jobType, payload: { hello: 'world' } });
++    });
++  }
++
++  /**
++   * A refusal reaches the client before the handler has finished, so "no row
++   * was created" cannot be asserted the moment `job:error` arrives: a handler
++   * that reported the refusal and then wrote the row anyway would pass. Every
++   * accepted enqueue broadcasts `job:queued`, so this waits for that broadcast
++   * and fails if one arrives.
++   */
++  function expectNothingQueued(socket: Socket, windowMs = 500): Promise<void> {
++    return new Promise((resolve, reject) => {
++      const onQueued = () => {
++        clearTimeout(timer);
++        reject(new Error('a refused enqueue still queued the job'));
++      };
++      const timer = setTimeout(() => {
++        socket.off('job:queued', onQueued);
++        resolve();
++      }, windowMs);
++      socket.once('job:queued', onQueued);
++    });
++  }
++
++  it('accepts work while queues run and refuses it while they are stopped', async () => {
++    const queue = await db.jobQueue.create({ data: { name: 'f03-socket', isActive: true, concurrency: 1 } });
++    const socket = await connect();
++    try {
++      const accepted = await enqueue(socket, queue.name, 'agentos.run');
++      expect(accepted.error).toBeUndefined();
++      expect(accepted.id).toBeTruthy();
++      expect(await db.queueItem.count({ where: { queueId: queue.id } })).toBe(1);
++
++      await engage('stop_queues');
++      const refused = await enqueue(socket, queue.name, 'agentos.run');
++      expect(refused).toMatchObject({ error: 'QUEUE_STOPPED' });
++      await expectNothingQueued(socket);
++      expect(await db.queueItem.count({ where: { queueId: queue.id } })).toBe(1);
++
++      await setEmergencyControl({ control: 'stop_queues', enabled: false, reason: LIFT, actor: OWNER });
++      resetGovernanceStateCache();
++      const afterLift = await enqueue(socket, queue.name, 'agentos.run');
++      expect(afterLift.error).toBeUndefined();
++      expect(await db.queueItem.count({ where: { queueId: queue.id } })).toBe(2);
++    } finally {
++      socket.disconnect();
++    }
++  });
++
++  it('refuses GPU-class work while GPU jobs are stopped', async () => {
++    const queue = await db.jobQueue.create({ data: { name: 'f03-socket-gpu', isActive: true, concurrency: 1 } });
++    const socket = await connect();
++    try {
++      await engage('stop_gpu');
++      expect(await enqueue(socket, queue.name, 'gpu.render')).toMatchObject({ error: 'QUEUE_STOPPED' });
++      // The row is stored with the trimmed type, so a padded GPU job is a real
++      // GPU job: the gate has to classify it the same way.
++      expect(await enqueue(socket, queue.name, ' gpu.render ')).toMatchObject({ error: 'QUEUE_STOPPED' });
++      expect(await enqueue(socket, queue.name, 'agentos.run')).toMatchObject({ id: expect.any(String) });
++      await expectNothingQueued(socket);
++      expect(await db.queueItem.count({ where: { queueId: queue.id } })).toBe(1);
++    } finally {
++      socket.disconnect();
++    }
++  });
++
++  it('refuses work while the emergency state cannot be read', async () => {
++    const queue = await db.jobQueue.create({ data: { name: 'f03-socket-unavailable', isActive: true, concurrency: 1 } });
++    const socket = await connect();
++    const outage = settingsOutage();
++    try {
++      expect(await enqueue(socket, queue.name, 'agentos.run')).toMatchObject({ error: 'QUEUE_STOPPED' });
++      await expectNothingQueued(socket);
++      expect(await db.queueItem.count({ where: { queueId: queue.id } })).toBe(0);
++    } finally {
++      outage.mockRestore();
++      resetGovernanceStateCache();
++      socket.disconnect();
++    }
++    // The same socket works again once the state is readable and nothing is engaged.
++    const reconnected = await connect();
++    try {
++      expect(await enqueue(reconnected, queue.name, 'agentos.run')).toMatchObject({ id: expect.any(String) });
++    } finally {
++      reconnected.disconnect();
++    }
++  });
++
++  it('refuses an unauthenticated socket whatever the emergency state', async () => {
++    const { io: client } = await import('socket.io-client');
++    const socket = client(`http://127.0.0.1:${port}`, { path: '/queue/socket.io', transports: ['websocket'], forceNew: true });
++    try {
++      const error = await new Promise<Error>((resolve) => {
++        const timer = setTimeout(() => resolve(new Error('TIMEOUT')), 10_000);
++        socket.once('connect_error', (err: Error) => {
++          clearTimeout(timer);
++          resolve(err);
++        });
++      });
++      expect(error.message).toMatch(/authentication required/i);
++    } finally {
++      socket.disconnect();
++    }
++  });
++});
+diff --git a/__tests__/security/emergency-controls.test.ts b/__tests__/security/emergency-controls.test.ts
+index 12c5e27..4d95bf6 100644
+--- a/__tests__/security/emergency-controls.test.ts
++++ b/__tests__/security/emergency-controls.test.ts
+@@ -40,6 +40,9 @@ import {
+   loadGovernanceState,
+   resetGovernanceStateCache,
+ } from '@/lib/governance/emergency-state';
++// Imported statically so the spy below replaces the very module instance the
++// control service calls, not a fresh one created after `createRealDb()`.
++import * as databaseTime from '@/lib/governance/database-time';
+ import { evaluateGovernance } from '@/lib/governance/engine';
+ import { decideAgentAction } from '@/lib/governance/autonomy';
+ import type { GovernanceRequest } from '@/lib/governance/types';
+@@ -341,6 +344,159 @@ describe('real side effects', () => {
+   });
+ });
+ 
++describe('the revocation floor uses the database clock', () => {
++  // F-10: the floor and every session's `createdAt` must come from one clock.
++  // When they did not, the answer depended on how far the application host had
++  // drifted from the database: a host that ran fast wrote a floor in the future
++  // and locked everyone out, a host that ran slow left live sessions standing.
++
++  it('stamps a new session with the database clock, not the application clock', async () => {
++    const realNow = Date.now();
++
++    // Move the application clock an hour ahead. Only `Date` is faked, so the
++    // database still reports the real time.
++    vi.useFakeTimers({ now: realNow + 3_600_000, toFake: ['Date'] });
++    try {
++      const token = await createSessionToken(memberId);
++      const row = await db.session.findFirstOrThrow({ where: { userId: memberId } });
++
++      expect(Math.abs(row.createdAt.getTime() - realNow)).toBeLessThan(10_000);
++      // Expiry and idle tracking stay on the application clock, which is what
++      // verifies them.
++      expect(row.lastUsedAt.getTime()).toBeGreaterThan(realNow + 3_000_000);
++      expect(await verifySessionToken(token)).not.toBeNull();
++    } finally {
++      vi.useRealTimers();
++    }
++  });
++
++  it('writes the floor from the database clock, so a drifted host neither locks the owner out nor spares a session', async () => {
++    const realNow = Date.now();
++    const before = await createSessionToken(memberId);
++
++    // The application host is an hour behind the database.
++    vi.useFakeTimers({ now: realNow - 3_600_000, toFake: ['Date'] });
++    try {
++      await setEmergencyControl({ control: 'revoke_sessions', enabled: true, actor: OWNER });
++      const state = await loadGovernanceState({ refresh: true });
++      expect(Math.abs(Date.parse(state.sessionsRevokedAt!) - realNow)).toBeLessThan(10_000);
++
++      // The session issued before the revocation is refused…
++      expect(await verifySessionToken(before)).toBeNull();
++      // …and one issued after it is accepted, although the application clock
++      // says it was created an hour before the floor.
++      const after = await createSessionToken(memberId);
++      expect(await verifySessionToken(after)).not.toBeNull();
++    } finally {
++      vi.useRealTimers();
++    }
++  });
++
++  it('refuses to revoke sessions when the database clock cannot be read, and writes nothing', async () => {
++    const token = await createSessionToken(memberId);
++    // `db` is a lazy proxy, so the clock read is stubbed on the module that
++    // owns it rather than on a client method.
++    const clock = vi.spyOn(databaseTime, 'databaseNowMs').mockRejectedValue(new Error('clock unavailable'));
++    try {
++      await expect(
++        setEmergencyControl({ control: 'revoke_sessions', enabled: true, actor: OWNER }),
++      ).rejects.toMatchObject({ status: 500, code: 'DATABASE_CLOCK_UNAVAILABLE' });
++    } finally {
++      clock.mockRestore();
++    }
++
++    expect(await db.settings.count({ where: { key: { startsWith: 'emergency' } } })).toBe(0);
++    expect(await db.auditEvent.count()).toBe(0);
++    expect(await verifySessionToken(token)).not.toBeNull();
++  });
++});
++
++describe('stop all is one transaction', () => {
++  // F-09: the eight changes used to be a sequential loop. A failure on any one
++  // of them left the platform in a state nobody asked for — for example the
++  // global stop engaged and the sessions still valid — while the console showed
++  // some controls on and others off.
++
++  it('rolls back every control when one of them fails part-way through', async () => {
++    const token = await createSessionToken(memberId);
++    const logsBefore = await db.serverLog.count({ where: { message: { contains: 'emergency:' } } });
++
++    // A real database-level failure on the third control: the activity-log row
++    // for `block_apikeys` aborts.
++    await db.$executeRawUnsafe(`
++      CREATE TRIGGER inject_emergency_failure
++      BEFORE INSERT ON ServerLog
++      WHEN NEW.message LIKE '%emergency_block_apikeys%'
++      BEGIN
++        SELECT RAISE(ABORT, 'injected failure');
++      END
++    `);
++    try {
++      // Prisma reports the aborted insert as a constraint violation on the
++      // activity-log write of the third control.
++      await expect(setAllEmergencyControls({ enabled: true, actor: OWNER })).rejects.toThrow(/serverLog\.create/);
++    } finally {
++      await db.$executeRawUnsafe('DROP TRIGGER IF EXISTS inject_emergency_failure');
++    }
++
++    // Nothing was committed: no flag, no audit event, no new activity row, and
++    // the session revocation that would have come later did not happen.
++    expect(await db.settings.count({ where: { key: { startsWith: 'emergency' } } })).toBe(0);
++    expect(await db.auditEvent.count()).toBe(0);
++    expect(await db.serverLog.count({ where: { message: { contains: 'emergency:' } } })).toBe(logsBefore);
++    expect(await verifySessionToken(token)).not.toBeNull();
++
++    const state = await loadGovernanceState({ refresh: true });
++    expect(state).toMatchObject({
++      globalStop: false,
++      readOnly: false,
++      paidDisabled: false,
++      externalCommsStopped: false,
++      queuesStopped: false,
++      apiKeysBlocked: false,
++      gpuJobsStopped: false,
++      sessionsRevokedAt: null,
++      source: 'database',
++    });
++
++    // With the trigger gone the same call succeeds, so the failure was the
++    // injected one and not a permanent defect.
++    const results = await setAllEmergencyControls({ enabled: true, actor: OWNER });
++    expect(results).toHaveLength(EMERGENCY_CONTROLS.length);
++    expect((await loadGovernanceState({ refresh: true })).globalStop).toBe(true);
++  });
++
++  it('rolls back the controls that already finished when the last one fails', async () => {
++    // The failure above happens on the third control. This one happens on the
++    // eighth and last: by then seven controls have each written two flag rows,
++    // an activity row and a pair of audit events. If any of those writes did
++    // not go through the transaction — an audit call that reached for the
++    // shared client, an activity row written outside — they would survive the
++    // rollback and the console would show a stop that the rest of the platform
++    // never sees.
++    const token = await createSessionToken(memberId);
++    const logsBefore = await db.serverLog.count({ where: { message: { contains: 'emergency:' } } });
++
++    const clock = vi.spyOn(databaseTime, 'databaseNowMs').mockRejectedValue(new Error('clock unavailable'));
++    try {
++      await expect(setAllEmergencyControls({ enabled: true, actor: OWNER })).rejects.toMatchObject({
++        status: 500,
++        code: 'DATABASE_CLOCK_UNAVAILABLE',
++      });
++    } finally {
++      clock.mockRestore();
++    }
++
++    expect(await db.settings.count({ where: { key: { startsWith: 'emergency' } } })).toBe(0);
++    expect(await db.auditEvent.count()).toBe(0);
++    expect(await db.serverLog.count({ where: { message: { contains: 'emergency:' } } })).toBe(logsBefore);
++    expect(await verifySessionToken(token)).not.toBeNull();
++
++    const state = await loadGovernanceState({ refresh: true });
++    expect(state).toMatchObject({ globalStop: false, readOnly: false, sessionsRevokedAt: null, source: 'database' });
++  });
++});
++
+ describe('policy engine rules', () => {
+   it('the API-key block applies to API-key credentials only', async () => {
+     await setEmergencyControl({ control: 'block_apikeys', enabled: true, actor: OWNER });
+@@ -439,6 +595,47 @@ describe('stop all and the audit trail', () => {
+     expect(lifts).toHaveLength(EMERGENCY_CONTROLS.length);
+     expect(lifts.every((event) => JSON.parse(event.details).reason === reason)).toBe(true);
+   });
++
++  it('refuses to lift every control without a reason, and writes nothing', async () => {
++    await setAllEmergencyControls({ enabled: true, actor: OWNER });
++    const auditsBefore = await db.auditEvent.count();
++
++    // The bulk path validates before it touches the first control, so a missing
++    // or too-short reason can never leave the platform half-lifted. The message
++    // is the bulk one: this is the "stop all" console, not a single control.
++    await expect(setAllEmergencyControls({ enabled: false, actor: OWNER })).rejects.toMatchObject({
++      status: 400,
++      code: 'REASON_REQUIRED',
++      message: 'Lifting emergency controls requires a reason of at least 8 characters.',
++    });
++    await expect(
++      setAllEmergencyControls({ enabled: false, reason: 'ok', actor: OWNER }),
++    ).rejects.toMatchObject({ status: 400, code: 'REASON_REQUIRED' });
++    await expect(
++      setAllEmergencyControls({ enabled: false, reason: '        ', actor: OWNER }),
++    ).rejects.toMatchObject({ status: 400, code: 'REASON_REQUIRED' });
++
++    // Nothing was written: no lift audit event, and every control is still on.
++    expect(await db.auditEvent.count()).toBe(auditsBefore);
++    expect(await db.auditEvent.count({ where: { action: 'emergency.lift' } })).toBe(0);
++    const state = await loadGovernanceState({ refresh: true });
++    expect(state).toMatchObject({
++      globalStop: true,
++      readOnly: true,
++      paidDisabled: true,
++      externalCommsStopped: true,
++      queuesStopped: true,
++      apiKeysBlocked: true,
++      gpuJobsStopped: true,
++      source: 'database',
++    });
++
++    // A non-owner cannot lift them either, whatever reason they give.
++    await expect(
++      setAllEmergencyControls({ enabled: false, reason: 'Trying to undo the stop', actor: ADMIN }),
++    ).rejects.toMatchObject({ status: 403, code: 'EMERGENCY_OWNER_ONLY' });
++    expect((await loadGovernanceState({ refresh: true })).globalStop).toBe(true);
++  });
+ });
+ 
+ describe('one authoritative state', () => {
+diff --git a/__tests__/security/emergency-enforcement.test.ts b/__tests__/security/emergency-enforcement.test.ts
+index 40eb8b3..ac2ec66 100644
+--- a/__tests__/security/emergency-enforcement.test.ts
++++ b/__tests__/security/emergency-enforcement.test.ts
+@@ -11,6 +11,7 @@
+  */
+ 
+ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
++import { createHash } from 'node:crypto';
+ import { z } from 'zod';
+ import { NextRequest, NextResponse } from 'next/server';
+ import type { PrismaClient } from '@prisma/client';
+@@ -28,7 +29,9 @@ import { createSessionToken } from '@/lib/auth';
+ import { authenticateBearerSession } from '@/lib/api/bearer-session';
+ import { secureRoute } from '@/lib/api/secure-route';
+ import { apiKeyBlockReason } from '@/lib/v1-auth';
+-import { QueueStoppedError, enqueue, type QueueItemData } from '@/lib/job-queue';
++import { verifyApiKey } from '@/lib/api-gateway';
++import { resolvePrincipal } from '@/lib/platform/principal';
++import { QueueStoppedError, enqueue, processQueue, type QueueItemData } from '@/lib/job-queue';
+ import { emergencyMutationResponse, evaluateHttpEmergency } from '@/lib/governance/http';
+ import { loadGovernanceState, resetGovernanceStateCache } from '@/lib/governance/emergency-state';
+ import { setEmergencyControl } from '@/lib/governance/emergency';
+@@ -562,6 +565,278 @@ describe('paid inference', () => {
+   });
+ });
+ 
++describe('worker dispatch (processQueue)', () => {
++  // `processQueue` is the function that actually hands work to a handler. Its
++  // stop and GPU checks used to be unpinned (mutation survivors M23, M25): the
++  // existing "stop_queues" test passed only because engaging the control
++  // cancels every queued row, so an empty candidate list hid a missing gate.
++  // These tests put a queued row in place *after* the control is engaged — the
++  // shape of a row written around `enqueue()` — so the gate itself is what
++  // has to hold.
++  const queued = (queueId: string, jobType: string) =>
++    db.queueItem.create({ data: { queueId, jobType, payload: '{}', status: 'queued' } });
++
++  it('claims nothing while queues are stopped, and runs the same row once the stop is lifted', async () => {
++    const queue = await db.jobQueue.create({ data: { name: 'dispatch-stop', isActive: true, concurrency: 2 } });
++    await setEmergencyControl({ control: 'stop_queues', enabled: true, actor: OWNER });
++    const item = await queued(queue.id, 'agentos.run');
++
++    let handlerCalls = 0;
++    const handler = async () => {
++      handlerCalls += 1;
++      return { ok: true };
++    };
++    const stopped = await processQueue('dispatch-stop', handler);
++    expect(stopped).toEqual([]);
++    expect(handlerCalls).toBe(0);
++    const untouched = await db.queueItem.findUniqueOrThrow({ where: { id: item.id } });
++    expect(untouched).toMatchObject({ status: 'queued', attempts: 0, lockedBy: null });
++
++    await setEmergencyControl({
++      control: 'stop_queues',
++      enabled: false,
++      reason: 'Dispatch regression test: backlog cleared',
++      actor: OWNER,
++    });
++    const ran = await processQueue('dispatch-stop', handler);
++    expect(ran.map((result) => [result.id, result.status])).toEqual([[item.id, 'completed']]);
++    expect(handlerCalls).toBe(1);
++    expect((await db.queueItem.findUniqueOrThrow({ where: { id: item.id } })).status).toBe('completed');
++  });
++
++  it('claims nothing while the emergency state cannot be read', async () => {
++    const queue = await db.jobQueue.create({ data: { name: 'dispatch-unavailable', isActive: true, concurrency: 2 } });
++    const item = await queued(queue.id, 'agentos.run');
++    const outage = vi.spyOn(db.settings, 'findMany').mockRejectedValue(new Error('settings table unavailable'));
++    resetGovernanceStateCache();
++
++    let handlerCalls = 0;
++    const results = await processQueue('dispatch-unavailable', async () => {
++      handlerCalls += 1;
++      return { ok: true };
++    });
++    expect(results).toEqual([]);
++    expect(handlerCalls).toBe(0);
++    expect((await db.queueItem.findUniqueOrThrow({ where: { id: item.id } })).status).toBe('queued');
++
++    outage.mockRestore();
++    resetGovernanceStateCache();
++  });
++
++  it('leaves GPU-class work queued while GPU jobs are stopped and runs ordinary work', async () => {
++    const queue = await db.jobQueue.create({ data: { name: 'dispatch-gpu', isActive: true, concurrency: 2 } });
++    // Engage first: engaging `stop_gpu` cancels the GPU rows already queued, so
++    // rows created afterwards are the only ones the dispatch gate itself can
++    // be seen to hold back.
++    await setEmergencyControl({ control: 'stop_gpu', enabled: true, actor: OWNER });
++    const gpu = await queued(queue.id, 'gpu.render');
++    const ordinary = await queued(queue.id, 'agentos.run');
++
++    const handled: string[] = [];
++    const results = await processQueue('dispatch-gpu', async (job) => {
++      handled.push(job.jobType);
++      return { ok: true };
++    });
++    expect(handled).toEqual(['agentos.run']);
++    expect(results.map((result) => [result.id, result.status])).toEqual([[ordinary.id, 'completed']]);
++    expect((await db.queueItem.findUniqueOrThrow({ where: { id: gpu.id } })).status).toBe('queued');
++  });
++});
++
++describe('router posture without a fresh state read', () => {
++  // Mutation survivor M29: `applyEmergencyState(null)` must keep the last
++  // posture. Treating "no fresh read" as "all clear" would open the paid
++  // ceiling and drop a global stop the moment the 5 s cache entry expired.
++  it('keeps the paid ceiling closed and the last stop posture until a read succeeds', async () => {
++    resetGovernanceStateCache();
++    const router = new AIRouter();
++    const paid = new FakeProvider({
++      name: 'openai-compatible',
++      models: [{ id: 'shared-model', costPerMillionTokens: 2 }],
++    });
++    const local = new FakeProvider({ name: 'ollama', models: [{ id: 'shared-model' }] });
++    await Promise.all([paid.initialize(), local.initialize()]);
++    router.registerProvider(paid);
++    router.registerProvider(local, { isLocal: true });
++
++    // No read yet: a paid provider is not eligible, whatever the caller allows.
++    expect(() =>
++      router.route(chatRequest, undefined, { allowPaid: true, allowedProviderNames: ['openai-compatible'] }),
++    ).toThrow(AIProviderUnavailableError);
++    // A local provider is, so the refusal above is about the paid ceiling.
++    expect(router.route(chatRequest, undefined, { allowedProviderNames: ['ollama'] }).provider).toBe('ollama');
++
++    // After a successful read of a clear state the paid provider is eligible.
++    await router.refreshEmergencyState();
++    expect(
++      router.route(chatRequest, undefined, { allowPaid: true, allowedProviderNames: ['openai-compatible'] }).provider,
++    ).toBe('openai-compatible');
++
++    // A stop is read into this process's posture...
++    await setEmergencyControl({ control: 'global_stop', enabled: true, actor: OWNER });
++    await router.refreshEmergencyState();
++    const stopped = () => router.route(chatRequest, undefined, { allowedProviderNames: ['ollama'] });
++    expect(stopped).toThrow(AIRouterError);
++    try {
++      stopped();
++      throw new Error('route() must not succeed during a global stop');
++    } catch (error) {
++      expect((error as AIRouterError).statusCode).toBe(503);
++      expect((error as Error).message).toMatch(/global emergency stop/i);
++    }
++
++    // ...and it survives the cache entry expiring: with no fresh read the last
++    // posture stands rather than reverting to "all clear".
++    resetGovernanceStateCache();
++    expect(stopped).toThrow(AIRouterError);
++    expect(paid.calls).toEqual([]);
++    expect(local.calls).toEqual([]);
++  });
++});
++
++describe('API-key block at every entry point', () => {
++  // Mutation survivors M40 and M41: only `authenticateV1` was tested. The
++  // gateway and the platform principal resolver accept keys too, and a block
++  // that covers one of three doors is not a block.
++  const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
++  const companyKey = 'alo_live_enforcement_gateway_key_0123456789';
++  const platformKey = 'alo_pk_enforcement_principal_key_0123456789';
++
++  async function seedKeys() {
++    await db.companyApiKey.deleteMany({});
++    await db.aiApiKey.deleteMany({});
++    await db.aiWorkspace.deleteMany({});
++    await db.companyApiKey.create({
++      data: {
++        companyId,
++        keyHash: sha256(companyKey),
++        keyPrefix: companyKey.slice(0, 12),
++        name: 'Gateway key',
++        scopes: JSON.stringify(['*']),
++      },
++    });
++    const workspace = await db.aiWorkspace.create({
++      data: { name: 'Enforcement workspace', slug: 'enforcement-workspace', ownerId: OWNER.userId, companyId },
++    });
++    await db.aiApiKey.create({
++      data: {
++        workspaceId: workspace.id,
++        name: 'Platform key',
++        keyHash: sha256(platformKey),
++        keyPrefix: platformKey.slice(0, 12),
++        scopes: JSON.stringify(['*']),
++        createdBy: OWNER.userId,
++      },
++    });
++    return workspace;
++  }
++
++  const principalRequest = () =>
++    new NextRequest('https://alolabs.test/api/v1/platform/chat', {
++      method: 'POST',
++      headers: { 'x-api-key': platformKey },
++    });
++
++  it('the gateway and the principal resolver refuse a valid key while keys are blocked', async () => {
++    const workspace = await seedKeys();
++    expect(await verifyApiKey(companyKey)).toMatchObject({ company: { id: companyId } });
++    expect(await resolvePrincipal(principalRequest())).toMatchObject({
++      kind: 'api-key',
++      workspaceId: workspace.id,
++      companyId,
++    });
++
++    await setEmergencyControl({ control: 'block_apikeys', enabled: true, actor: OWNER });
++
++    expect(await verifyApiKey(companyKey)).toBeNull();
++    expect(await resolvePrincipal(principalRequest())).toBeNull();
++    expect(await db.securityEvent.count({ where: { type: 'emergency_api_key_blocked' } })).toBeGreaterThan(0);
++
++    // The key is blocked, not deleted, and a session is not an API key.
++    expect(await db.companyApiKey.count({ where: { isActive: true } })).toBe(1);
++    const token = await createSessionToken(OWNER.userId);
++    const session = await resolvePrincipal(
++      new NextRequest('https://alolabs.test/api/v1/platform/chat', {
++        method: 'POST',
++        headers: { authorization: `Bearer ${token}` },
++      }),
++    );
++    expect(session).toMatchObject({ kind: 'session', companyId });
++
++    await setEmergencyControl({
++      control: 'block_apikeys',
++      enabled: false,
++      reason: 'Enforcement regression test: key block lifted',
++      actor: OWNER,
++    });
++    expect(await verifyApiKey(companyKey)).toMatchObject({ company: { id: companyId } });
++    expect(await resolvePrincipal(principalRequest())).toMatchObject({ kind: 'api-key' });
++  });
++
++  it('the gateway and the principal resolver refuse every key while the emergency state cannot be read', async () => {
++    await seedKeys();
++    const outage = vi.spyOn(db.settings, 'findMany').mockRejectedValue(new Error('settings table unavailable'));
++    resetGovernanceStateCache();
++
++    expect(await verifyApiKey(companyKey)).toBeNull();
++    expect(await resolvePrincipal(principalRequest())).toBeNull();
++
++    outage.mockRestore();
++    resetGovernanceStateCache();
++    expect(await verifyApiKey(companyKey)).toMatchObject({ company: { id: companyId } });
++  });
++});
++
++describe('unattended self-healing pause', () => {
++  // Mutation survivors M49 and M50. The existing test engaged read-only first
++  // and never lifted it before engaging the global stop, so removing either
++  // the "unreadable" or the "global stop" term changed nothing it observed.
++  async function unhealthy(agentId: string) {
++    const { SelfHealingEngine } = await import('@/lib/self-healing');
++    const { getAgentHealthMonitor } = await import('@/lib/agent-runtime/health');
++    const monitor = getAgentHealthMonitor();
++    for (let i = 0; i < 3; i += 1) monitor.recordFailure(agentId, 10, 'boom');
++    expect(monitor.getUnhealthyAgents().some((agent) => agent.agentId === agentId)).toBe(true);
++    const engine = new SelfHealingEngine();
++    const tick = () => (engine as unknown as { checkAndRecover(): Promise<void> }).checkAndRecover();
++    return { engine, tick };
++  }
++
++  it('recovers nothing while the emergency state cannot be read', async () => {
++    const { engine, tick } = await unhealthy('agent-unreadable');
++    const outage = vi.spyOn(db.settings, 'findMany').mockRejectedValue(new Error('settings table unavailable'));
++    resetGovernanceStateCache();
++
++    await tick();
++    expect(engine.getHistory('agent-unreadable')).toEqual([]);
++
++    // Control: with the table readable and nothing engaged, the same agent is
++    // recovered — so the assertion above is not passing because the monitor is
++    // inert.
++    outage.mockRestore();
++    resetGovernanceStateCache();
++    await tick();
++    expect(engine.getHistory('agent-unreadable')).toHaveLength(1);
++  });
++
++  it('recovers nothing while a global stop is the only control engaged', async () => {
++    const { engine, tick } = await unhealthy('agent-global-stop');
++    await setEmergencyControl({ control: 'global_stop', enabled: true, actor: OWNER });
++
++    await tick();
++    expect(engine.getHistory('agent-global-stop')).toEqual([]);
++
++    await setEmergencyControl({
++      control: 'global_stop',
++      enabled: false,
++      reason: 'Self-healing regression test: stop lifted',
++      actor: OWNER,
++    });
++    await tick();
++    expect(engine.getHistory('agent-global-stop')).toHaveLength(1);
++  });
++});
++
+ // ─── Test doubles ────────────────────────────────────────────────────────────
+ 
+ const chatRequest: AIRequest = {
+diff --git a/__tests__/security/emergency-proxy-gate.test.ts b/__tests__/security/emergency-proxy-gate.test.ts
+new file mode 100644
+index 0000000..69c425d
+--- /dev/null
++++ b/__tests__/security/emergency-proxy-gate.test.ts
+@@ -0,0 +1,284 @@
++/**
++ * F-01 regression: the request proxy freezes every state-changing `/api/**`
++ * request while a global stop or read-only mode is engaged, or while the
++ * emergency-control state cannot be read.
++ *
++ * Before this gate only 41 of 526 mutating route methods consulted the
++ * emergency controls; the other 485 depended on which authentication helper the
++ * route happened to use. The proxy sees every request, so one gate covers all
++ * of them — and it must not be able to lock the owner out of the controls.
++ */
++import { describe, it, expect, vi, beforeEach } from 'vitest';
++import jwt from 'jsonwebtoken';
++import { NextRequest } from 'next/server';
++
++// The proxy reads the control state through the shared loader, which reads
++// `Settings` rows whose key starts with `emergency`. No rows means no control
++// is engaged; a rejected read means the state is unavailable and the gate must
++// fail closed.
++const settingsFindMany = vi.hoisted(() => vi.fn());
++vi.mock('@/lib/db', () => ({
++  db: {
++    settings: {
++      findMany: settingsFindMany,
++    },
++  },
++}));
++
++import { proxy, isEmergencyExemptApiRoute } from '@/proxy';
++
++const SECRET = 'emergency-proxy-gate-test-secret-long-enough';
++
++function internalToken(): string {
++  return jwt.sign(
++    { userId: 'staff-user', role: 'admin', jti: 'session-1', aud: 'internal' },
++    SECRET,
++    { algorithm: 'HS256', expiresIn: '5m' },
++  );
++}
++
++function request(path: string, method = 'GET', headers: Record<string, string> = {}): NextRequest {
++  return new NextRequest(`http://localhost${path}`, { method, headers });
++}
++
++function authed(path: string, method = 'GET'): NextRequest {
++  return request(path, method, { authorization: `Bearer ${internalToken()}` });
++}
++
++function engage(key: string): void {
++  settingsFindMany.mockResolvedValue([{ key, value: JSON.stringify({ enabled: true }) }]);
++}
++
++/** The proxy forwarded the request to the route handler. */
++function forwarded(response: Response): boolean {
++  return response.headers.get('x-middleware-next') === '1';
++}
++
++async function refusal(response: Response) {
++  return {
++    status: response.status,
++    retryAfter: response.headers.get('retry-after'),
++    cacheControl: response.headers.get('cache-control'),
++    contentTypeOptions: response.headers.get('x-content-type-options'),
++    body: (await response.json()) as {
++      error: { code: string; details: { control: string } };
++      success: boolean;
++    },
++  };
++}
++
++describe('isEmergencyExemptApiRoute', () => {
++  it('exempts the control plane and the session lifecycle, exactly', () => {
++    for (const path of [
++      '/api/emergency',
++      '/api/emergency/action',
++      '/api/auth/login',
++      '/api/auth/sso',
++      '/api/auth/mfa/verify',
++      '/api/auth/mfa/resend',
++      '/api/auth/logout',
++      '/api/auth/sessions',
++      '/api/auth/password-change',
++      '/api/auth/oauth/google',
++      '/api/access-denied',
++      '/api/cron',
++    ]) {
++      expect(isEmergencyExemptApiRoute(path), path).toBe(true);
++    }
++  });
++
++  it('does not extend an exemption to a neighbouring route', () => {
++    for (const path of [
++      '/api/emergency/action/extra',
++      '/api/emergency/',
++      '/api/auth/register',
++      '/api/auth/password-reset',
++      '/api/auth/mfa/setup',
++      '/api/auth/mfa/disable',
++      '/api/auth/sessions/cleanup',
++      '/api/auth/oauth/providers',
++      '/api/auth/oauth/google/extra',
++      '/api/auth/login-debug',
++      '/api/cron/extra',
++      '/api/users',
++      '/api/v1/agents/execute',
++      '/api/public/contact',
++    ]) {
++      expect(isEmergencyExemptApiRoute(path), path).toBe(false);
++    }
++  });
++});
++
++describe('the proxy emergency gate', () => {
++  beforeEach(() => {
++    process.env.JWT_SECRET = SECRET;
++    settingsFindMany.mockReset();
++    settingsFindMany.mockResolvedValue([]);
++  });
++
++  it('lets every request through when no control is engaged', async () => {
++    expect(forwarded(await proxy(authed('/api/internal/clients', 'POST')))).toBe(true);
++    expect(forwarded(await proxy(request('/api/public/contact', 'POST')))).toBe(true);
++    expect(forwarded(await proxy(authed('/api/internal/clients')))).toBe(true);
++  });
++
++  it('refuses state-changing API requests during a global stop and still allows reads', async () => {
++    engage('emergency_global_stop');
++
++    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
++      const response = await proxy(authed('/api/internal/clients', method));
++      const refused = await refusal(response);
++      expect(refused.status, method).toBe(503);
++      expect(refused.retryAfter, method).toBe('60');
++      expect(refused.body.error.code, method).toBe('emergency_stop');
++      expect(refused.body.error.details.control, method).toBe('global_stop');
++      expect(refused.body.success, method).toBe(false);
++      // A refusal must never be cached or sniffed into something else.
++      expect(refused.cacheControl, method).toBe('private, no-store');
++      expect(refused.contentTypeOptions, method).toBe('nosniff');
++    }
++
++    expect(forwarded(await proxy(authed('/api/internal/clients')))).toBe(true);
++    expect(forwarded(await proxy(request('/api/health/live')))).toBe(true);
++  });
++
++  it('refuses state-changing requests in read-only mode, including public ones', async () => {
++    engage('emergency_readonly');
++
++    const publicForm = await refusal(await proxy(request('/api/public/contact', 'POST')));
++    expect(publicForm.status).toBe(503);
++    expect(publicForm.body.error.details.control).toBe('read_only');
++
++    const agentUpdate = await refusal(await proxy(authed('/api/agents/agent-1', 'PATCH')));
++    expect(agentUpdate.status).toBe(503);
++    expect(agentUpdate.body.error.details.control).toBe('read_only');
++  });
++
++  it('honours the legacy console keys as well as the canonical ones', async () => {
++    settingsFindMany.mockResolvedValue([
++      { key: 'emergency:stop_all', value: JSON.stringify({ active: true }) },
++    ]);
++    const refused = await refusal(await proxy(authed('/api/internal/clients', 'POST')));
++    expect(refused.status).toBe(503);
++    expect(refused.body.error.details.control).toBe('global_stop');
++  });
++
++  it('fails closed when the control state cannot be read', async () => {
++    settingsFindMany.mockRejectedValue(new Error('settings table unavailable'));
++
++    const refused = await refusal(await proxy(authed('/api/internal/clients', 'POST')));
++    expect(refused.status).toBe(503);
++    expect(refused.body.error.details.control).toBe('state_unavailable');
++    expect(forwarded(await proxy(authed('/api/internal/clients')))).toBe(true);
++  });
++
++  it('fails closed when the gate itself cannot be evaluated', async () => {
++    // The gate is imported on demand. A governance module that cannot be
++    // loaded, or an evaluation that throws, is not "no control engaged": a
++    // gate that cannot answer must refuse, or every mutating route is open
++    // again the moment the module has a fault.
++    engage('emergency_global_stop');
++    const governance = await import('@/lib/governance/http');
++    const evaluate = vi.spyOn(governance, 'evaluateHttpEmergency').mockRejectedValue(new Error('governance unavailable'));
++    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
++    try {
++      const refused = await refusal(await proxy(authed('/api/internal/clients', 'POST')));
++      expect(refused.status).toBe(503);
++      expect(refused.retryAfter).toBe('60');
++      expect(refused.cacheControl).toBe('private, no-store');
++      expect(refused.contentTypeOptions).toBe('nosniff');
++      expect(refused.body.error.code).toBe('emergency_stop');
++      expect(refused.body.error.details.control).toBe('state_unavailable');
++      expect(refused.body.success).toBe(false);
++
++      // Reads still do not depend on the gate.
++      expect(forwarded(await proxy(authed('/api/internal/clients')))).toBe(true);
++    } finally {
++      evaluate.mockRestore();
++      logged.mockRestore();
++    }
++  });
++
++  it('does not enforce the communication stop, which is route-aware', async () => {
++    engage('emergency_stop_communication');
++    expect(forwarded(await proxy(authed('/api/internal/clients', 'POST')))).toBe(true);
++  });
++
++  it('does not enforce the queue, GPU, paid or API-key controls', async () => {
++    settingsFindMany.mockResolvedValue([
++      { key: 'emergency_stop_queues', value: JSON.stringify({ enabled: true }) },
++      { key: 'emergency_stop_gpu', value: JSON.stringify({ enabled: true }) },
++      { key: 'emergency_disable_paid', value: JSON.stringify({ enabled: true }) },
++      { key: 'emergency_block_apikeys', value: JSON.stringify({ enabled: true }) },
++    ]);
++    expect(forwarded(await proxy(authed('/api/internal/clients', 'POST')))).toBe(true);
++  });
++
++  it('keeps the control plane and the session lifecycle reachable during a stop', async () => {
++    engage('emergency_global_stop');
++
++    for (const path of [
++      '/api/emergency',
++      '/api/emergency/action',
++      '/api/auth/login',
++      '/api/auth/sso',
++      '/api/auth/mfa/verify',
++      '/api/auth/mfa/resend',
++      '/api/auth/logout',
++      '/api/auth/sessions',
++      '/api/auth/password-change',
++      '/api/auth/oauth/google',
++      '/api/access-denied',
++      '/api/cron',
++    ]) {
++      const response = await proxy(authed(path, 'POST'));
++      expect(response.status, path).not.toBe(503);
++      expect(forwarded(response), path).toBe(true);
++    }
++  });
++
++  it('refuses the routes next to an exempt one', async () => {
++    engage('emergency_global_stop');
++
++    for (const path of [
++      '/api/auth/register',
++      '/api/auth/mfa/setup',
++      '/api/auth/mfa/disable',
++      '/api/auth/sessions/cleanup',
++      '/api/auth/oauth/providers',
++      '/api/cron/extra',
++      '/api/emergency/action/extra',
++    ]) {
++      const response = await proxy(authed(path, 'POST'));
++      expect(response.status, path).toBe(503);
++    }
++  });
++
++  it('answers 401 to an unauthenticated caller during a stop, before the gate', async () => {
++    engage('emergency_global_stop');
++    const response = await proxy(request('/api/internal/clients', 'POST'));
++    expect(response.status).toBe(401);
++  });
++
++  it('covers API-key callers and provider webhooks', async () => {
++    engage('emergency_global_stop');
++
++    const v1 = await refusal(
++      await proxy(request('/api/v1/runs', 'POST', { 'x-api-key': 'alo_companykey12345' })),
++    );
++    expect(v1.status).toBe(503);
++
++    const webhook = await refusal(await proxy(request('/api/whatsapp/webhook', 'POST')));
++    expect(webhook.status).toBe(503);
++  });
++
++  it('leaves page routes to the CSRF check', async () => {
++    engage('emergency_global_stop');
++    // A page POST is not an API mutation: the CSRF check answers it, not the
++    // emergency gate. `/login` is public, so the page-auth redirect does not
++    // run first.
++    const response = await proxy(request('/login', 'POST'));
++    expect(response.status).toBe(403);
++    expect(await response.json()).toEqual({ error: 'Invalid CSRF token' });
++  });
++});
+diff --git a/__tests__/security/emergency-state-loader.test.ts b/__tests__/security/emergency-state-loader.test.ts
+new file mode 100644
+index 0000000..71d229b
+--- /dev/null
++++ b/__tests__/security/emergency-state-loader.test.ts
+@@ -0,0 +1,206 @@
++// @vitest-environment node
++/**
++ * The emergency-state loader: what it reads, how long it trusts what it read,
++ * and what it does with a value it cannot understand.
++ *
++ * Three properties are load-bearing during an incident and had no test before
++ * this file (mutation survivors M02, M04, M05):
++ *
++ *   - a legacy `{active: true}` row — written by the older
++ *     `/api/emergency/action` console — is honoured, so a stop set through one
++ *     console is never invisible to the other;
++ *   - a successful read is trusted for exactly 5 seconds, which is the
++ *     propagation bound the runbook promises;
++ *   - a failed read is retried after 1 second, so a database blip does not pin
++ *     "unavailable" (and therefore fail-closed) for the whole incident.
++ *
++ * Real SQLite database, production loader, no mocked governance.
++ */
++
++import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { PrismaClient } from '@prisma/client';
++import { createRealDb, type RealDb } from '../helpers/real-db';
++import {
++  EMERGENCY_KEYS,
++  loadGovernanceState,
++  peekGovernanceState,
++  readEnabled,
++  resetGovernanceStateCache,
++} from '@/lib/governance/emergency-state';
++
++let real: RealDb;
++let db: PrismaClient;
++
++beforeAll(async () => {
++  real = await createRealDb('emergency-state-loader');
++  db = real.db;
++});
++
++afterAll(async () => {
++  await real?.cleanup();
++});
++
++beforeEach(async () => {
++  await db.settings.deleteMany({ where: { key: { startsWith: 'emergency' } } });
++  resetGovernanceStateCache();
++});
++
++afterEach(() => {
++  // A failed assertion must not leave an outage spy installed for the next test.
++  vi.restoreAllMocks();
++  resetGovernanceStateCache();
++});
++
++const row = (key: string, value: unknown) =>
++  db.settings.create({ data: { key, value: typeof value === 'string' ? value : JSON.stringify(value), type: 'json' } });
++
++describe('legacy and canonical writers', () => {
++  it('honours a legacy {active: true} row written by the older console', async () => {
++    await row('emergency:stop_all', { active: true, activatedAt: new Date().toISOString(), activatedBy: 'legacy console' });
++
++    const state = await loadGovernanceState({ refresh: true });
++    expect(state.source).toBe('database');
++    expect(state.globalStop).toBe(true);
++  });
++
++  it('honours every legacy key the older console writes', async () => {
++    await row('emergency:read_only_mode', { active: true });
++    await row('emergency:disable_paid_services', { active: true });
++    await row('emergency:stop_all_communication', { active: true });
++    await row('emergency:stop_queues', { active: true });
++    await row('emergency:block_api_keys', { active: true });
++    await row('emergency:stop_gpu_jobs', { active: true });
++
++    const state = await loadGovernanceState({ refresh: true });
++    expect(state).toMatchObject({
++      globalStop: false,
++      readOnly: true,
++      paidDisabled: true,
++      externalCommsStopped: true,
++      queuesStopped: true,
++      apiKeysBlocked: true,
++      gpuJobsStopped: true,
++      source: 'database',
++    });
++  });
++
++  it('reads a legacy {active: false} row as lifted, and a control is off only when every writer says so', async () => {
++    await row('emergency:global_stop', { enabled: true });
++    await row('emergency:stop_all', { active: false });
++    // Canonical row still engaged: the OR of the two namespaces is what counts.
++    expect((await loadGovernanceState({ refresh: true })).globalStop).toBe(true);
++
++    await db.settings.update({ where: { key: 'emergency:global_stop' }, data: { value: JSON.stringify({ enabled: false }) } });
++    resetGovernanceStateCache();
++    expect((await loadGovernanceState({ refresh: true })).globalStop).toBe(false);
++  });
++
++  it('honours the canonical {enabled: true} row', async () => {
++    await row(EMERGENCY_KEYS.queuesStopped, { enabled: true });
++    expect((await loadGovernanceState({ refresh: true })).queuesStopped).toBe(true);
++  });
++});
++
++describe('values the loader cannot understand', () => {
++  it('reads only an explicit boolean true as engaged', () => {
++    expect(readEnabled('true')).toBe(true);
++    expect(readEnabled('{"enabled":true}')).toBe(true);
++    expect(readEnabled('{"active":true}')).toBe(true);
++    expect(readEnabled('{"enabled":false,"active":true}')).toBe(true);
++    expect(readEnabled(' true ')).toBe(true);
++
++    expect(readEnabled('false')).toBe(false);
++    expect(readEnabled('')).toBe(false);
++    expect(readEnabled('{"enabled":false}')).toBe(false);
++    expect(readEnabled('{"active":false}')).toBe(false);
++    // A truthy string, a number, a JSON string, null and broken JSON are not
++    // "engaged": nothing is inferred from a value the writer never produces.
++    expect(readEnabled('{"enabled":"true"}')).toBe(false);
++    expect(readEnabled('{"active":1}')).toBe(false);
++    expect(readEnabled('1')).toBe(false);
++    expect(readEnabled('"true"')).toBe(false);
++    expect(readEnabled('null')).toBe(false);
++    expect(readEnabled('{not json')).toBe(false);
++    expect(readEnabled('[true]')).toBe(false);
++    expect(readEnabled(undefined)).toBe(false);
++    expect(readEnabled(null)).toBe(false);
++    expect(readEnabled(1)).toBe(false);
++    expect(readEnabled(true)).toBe(false);
++  });
++
++  it('reports a malformed row as not engaged and a readable state', async () => {
++    await row(EMERGENCY_KEYS.globalStop, '{not json');
++    const state = await loadGovernanceState({ refresh: true });
++    expect(state.source).toBe('database');
++    expect(state.globalStop).toBe(false);
++  });
++
++  it('reports an unreadable table as unavailable with every flag false', async () => {
++    const outage = vi.spyOn(db.settings, 'findMany').mockRejectedValue(new Error('settings table unavailable'));
++    const state = await loadGovernanceState({ refresh: true });
++    expect(state.source).toBe('unavailable');
++    expect(state).toMatchObject({
++      globalStop: false,
++      readOnly: false,
++      paidDisabled: false,
++      externalCommsStopped: false,
++      queuesStopped: false,
++      apiKeysBlocked: false,
++      gpuJobsStopped: false,
++      sessionsRevokedAt: null,
++    });
++    outage.mockRestore();
++  });
++});
++
++describe('how long a read is trusted', () => {
++  it('trusts a successful read for 5 seconds, then reads again', async () => {
++    const reads = vi.spyOn(db.settings, 'findMany');
++    const t0 = Date.now();
++
++    expect((await loadGovernanceState({ now: t0 })).globalStop).toBe(false);
++    expect(reads).toHaveBeenCalledTimes(1);
++
++    // Another process engages the control after this process read the state.
++    await row(EMERGENCY_KEYS.globalStop, { enabled: true });
++
++    // Inside the window the cached answer is served — the bounded staleness the
++    // loader documents — and it is still available to synchronous callers.
++    expect((await loadGovernanceState({ now: t0 + 4_999 })).globalStop).toBe(false);
++    expect(reads).toHaveBeenCalledTimes(1);
++    expect(peekGovernanceState(t0 + 4_999)?.globalStop).toBe(false);
++
++    // At the boundary the entry is stale: it is never served, and the next
++    // caller sees the stop.
++    expect(peekGovernanceState(t0 + 5_000)).toBeNull();
++    const fresh = await loadGovernanceState({ now: t0 + 5_000 });
++    expect(fresh.globalStop).toBe(true);
++    expect(reads).toHaveBeenCalledTimes(2);
++
++    reads.mockRestore();
++  });
++
++  it('retries an unreadable state after 1 second instead of caching the failure', async () => {
++    const reads = vi.spyOn(db.settings, 'findMany').mockRejectedValue(new Error('settings table unavailable'));
++    const t0 = Date.now();
++
++    expect((await loadGovernanceState({ now: t0 })).source).toBe('unavailable');
++    expect((await loadGovernanceState({ now: t0 + 999 })).source).toBe('unavailable');
++    expect(reads).toHaveBeenCalledTimes(1);
++
++    expect((await loadGovernanceState({ now: t0 + 1_000 })).source).toBe('unavailable');
++    expect(reads).toHaveBeenCalledTimes(2);
++
++    // Control: once the table is readable again the next read is a real one.
++    reads.mockRestore();
++    resetGovernanceStateCache();
++    expect((await loadGovernanceState({ refresh: true })).source).toBe('database');
++  });
++
++  it('never serves a cache entry that a writer has invalidated', async () => {
++    await loadGovernanceState({ refresh: true });
++    expect(peekGovernanceState()).not.toBeNull();
++    resetGovernanceStateCache();
++    expect(peekGovernanceState()).toBeNull();
++  });
++});
+diff --git a/__tests__/unit/lib/api-auth-typed-errors.test.ts b/__tests__/unit/lib/api-auth-typed-errors.test.ts
+new file mode 100644
+index 0000000..ff5e0c4
+--- /dev/null
++++ b/__tests__/unit/lib/api-auth-typed-errors.test.ts
+@@ -0,0 +1,260 @@
++/**
++ * Typed authorisation failures in `src/lib/api-auth.ts`, and the wrappers that
++ * consume them.
++ *
++ * Before this change every guard threw a bare `Error('Unauthorized')` or
++ * `Error('Forbidden')`, and each of the ~260 routes that import the module
++ * decided the HTTP status by comparing that string (or by catching everything
++ * and answering 401). A route that forgot the comparison turned a refusal into
++ * a 500, and a route that caught everything turned a real server error into
++ * "log in again". The guards now throw `ApiAuthError`, which carries the status
++ * and a machine-readable code while keeping the exact legacy message, and the
++ * shared wrappers map it without inspecting strings.
++ *
++ * These tests pin the contract: the status and code of every refusal, the
++ * unchanged messages, `apiAuthErrorResponse` returning `null` for anything that
++ * is not an authorisation failure, and the `withCompany` mapping (401, 403, the
++ * service-layer emergency stop, and a genuine server error staying a 500).
++ */
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import { NextRequest } from 'next/server';
++
++const state = vi.hoisted(() => ({
++  session: null as null | { userId: string },
++  user: null as null | { id: string; email: string; name: string; role: string; isActive: boolean },
++  memberships: [] as Array<{ companyId: string; role: string }>,
++  companies: [] as Array<{ id: string; slug: string }>,
++  emergencyRows: [] as Array<{ key: string; value: string }>,
++}));
++
++// `requireCompanyAuth()` takes no request, so the guards read the ambient
++// headers. A bearer token is present unless a test builds its own request.
++vi.mock('next/headers', () => ({
++  headers: async () => new Headers({ authorization: 'Bearer test-token' }),
++  cookies: async () => ({ get: () => undefined }),
++}));
++
++vi.mock('@/lib/auth', () => ({
++  verifySessionToken: vi.fn(async () => state.session),
++}));
++
++vi.mock('@/lib/db', () => ({
++  db: {
++    user: { findUnique: vi.fn(async () => state.user) },
++    companyUser: { findMany: vi.fn(async () => state.memberships) },
++    company: {
++      findUnique: vi.fn(async ({ where }: { where: { id?: string; slug?: string } }) =>
++        state.companies.find((company) => company.id === where.id || company.slug === where.slug) ?? null,
++      ),
++    },
++    // The emergency state loader reads `Settings` rows whose key starts with
++    // `emergency`; an empty list means no control is engaged.
++    settings: { findMany: vi.fn(async () => state.emergencyRows) },
++  },
++}));
++
++import {
++  ApiAuthError,
++  apiAuthErrorResponse,
++  requireAuth,
++  requireCompanyAdmin,
++  requireCompanyAuth,
++  requireCompanyRole,
++  requireRole,
++} from '@/lib/api-auth';
++import { withCompany } from '@/lib/voice/api-helpers';
++import { assertHttpEmergency } from '@/lib/governance/http';
++
++function post(headers: Record<string, string> = {}): NextRequest {
++  return new NextRequest('https://alolabs.test/api/voice/calls', { method: 'POST', headers });
++}
++
++async function refusal(promise: Promise<unknown>): Promise<ApiAuthError> {
++  try {
++    await promise;
++  } catch (error) {
++    expect(error).toBeInstanceOf(ApiAuthError);
++    expect(error).toBeInstanceOf(Error);
++    return error as ApiAuthError;
++  }
++  throw new Error('the guard resolved; it was expected to refuse');
++}
++
++beforeEach(() => {
++  state.session = { userId: 'user-1' };
++  state.user = { id: 'user-1', email: 'ops@alolabs.test', name: 'Ops', role: 'admin', isActive: true };
++  state.memberships = [{ companyId: 'company-1', role: 'member' }];
++  state.companies = [{ id: 'company-1', slug: 'acme' }];
++  state.emergencyRows = [];
++});
++
++describe('every guard refusal is an ApiAuthError with the legacy message', () => {
++  it('answers 401 UNAUTHORIZED when no credential is presented', async () => {
++    const error = await refusal(requireAuth(post()));
++    expect(error.status).toBe(401);
++    expect(error.code).toBe('UNAUTHORIZED');
++    expect(error.message).toBe('Unauthorized');
++    expect(error.name).toBe('ApiAuthError');
++  });
++
++  it('answers 401 UNAUTHORIZED when the session is expired, revoked or unknown', async () => {
++    state.session = null;
++    const error = await refusal(requireAuth(post({ authorization: 'Bearer stale' })));
++    expect(error.status).toBe(401);
++    expect(error.code).toBe('UNAUTHORIZED');
++  });
++
++  it('never falls back to a weaker identity for a non-internal account', async () => {
++    state.user = { ...state.user!, role: 'customer' };
++    const error = await refusal(requireAuth(post({ authorization: 'Bearer test-token' })));
++    expect(error.status).toBe(401);
++    expect(error.code).toBe('UNAUTHORIZED');
++  });
++
++  it('treats a named company as a request, not an authority', async () => {
++    // `company-2` exists, but the caller holds no membership for it.
++    state.companies = [...state.companies, { id: 'company-2', slug: 'other' }];
++    const error = await refusal(requireAuth(post({ authorization: 'Bearer test-token', 'x-company-id': 'company-2' })));
++    expect(error.status).toBe(401);
++    expect(error.code).toBe('UNAUTHORIZED');
++  });
++
++  it('answers 403 COMPANY_REQUIRED when no company can be resolved', async () => {
++    state.memberships = [];
++    const error = await refusal(requireCompanyAuth());
++    expect(error.status).toBe(403);
++    expect(error.code).toBe('COMPANY_REQUIRED');
++    expect(error.message).toBe('Forbidden');
++  });
++
++  it('answers 403 COMPANY_REQUIRED when the company is ambiguous', async () => {
++    state.memberships = [
++      { companyId: 'company-1', role: 'member' },
++      { companyId: 'company-2', role: 'admin' },
++    ];
++    state.companies = [...state.companies, { id: 'company-2', slug: 'other' }];
++    const error = await refusal(requireCompanyAuth());
++    expect(error.status).toBe(403);
++    expect(error.code).toBe('COMPANY_REQUIRED');
++  });
++
++  it('answers 403 COMPANY_ROLE_REQUIRED when the membership role is not named', async () => {
++    const error = await refusal(requireCompanyRole('admin', 'owner'));
++    expect(error.status).toBe(403);
++    expect(error.code).toBe('COMPANY_ROLE_REQUIRED');
++    expect(error.message).toBe('Forbidden');
++  });
++
++  it('answers 403 COMPANY_ADMIN_REQUIRED for a member who is not an owner or admin', async () => {
++    const error = await refusal(requireCompanyAdmin());
++    expect(error.status).toBe(403);
++    expect(error.code).toBe('COMPANY_ADMIN_REQUIRED');
++    expect(error.message).toBe('Forbidden');
++  });
++
++  it('answers 403 ROLE_REQUIRED when the platform role is not named', async () => {
++    const error = await refusal(requireRole('super_admin'));
++    expect(error.status).toBe(403);
++    expect(error.code).toBe('ROLE_REQUIRED');
++    expect(error.message).toBe('Forbidden');
++  });
++
++  it('still resolves for an authorised caller', async () => {
++    await expect(requireAuth(post({ authorization: 'Bearer test-token' }))).resolves.toMatchObject({ userId: 'user-1' });
++    await expect(requireCompanyAuth()).resolves.toMatchObject({ companyId: 'company-1', companyRole: 'member' });
++    await expect(requireCompanyRole('member')).resolves.toMatchObject({ companyId: 'company-1' });
++    await expect(requireRole('admin')).resolves.toMatchObject({ role: 'admin' });
++    state.memberships = [{ companyId: 'company-1', role: 'owner' }];
++    await expect(requireCompanyAdmin()).resolves.toMatchObject({ companyId: 'company-1' });
++  });
++});
++
++describe('apiAuthErrorResponse', () => {
++  it('maps an ApiAuthError to its status, code and unchanged message', () => {
++    expect(apiAuthErrorResponse(new ApiAuthError(401, 'UNAUTHORIZED', 'Unauthorized'))).toEqual({
++      error: 'Unauthorized',
++      status: 401,
++      code: 'UNAUTHORIZED',
++    });
++    expect(apiAuthErrorResponse(new ApiAuthError(403, 'ROLE_REQUIRED', 'Forbidden'))).toEqual({
++      error: 'Forbidden',
++      status: 403,
++      code: 'ROLE_REQUIRED',
++    });
++  });
++
++  it('returns null for anything that is not an authorisation failure', () => {
++    // A legacy string error is NOT an ApiAuthError: wrappers that still compare
++    // strings keep working, and a real server error is never reported as 401.
++    expect(apiAuthErrorResponse(new Error('Unauthorized'))).toBeNull();
++    expect(apiAuthErrorResponse(new TypeError('boom'))).toBeNull();
++    expect(apiAuthErrorResponse('Forbidden')).toBeNull();
++    expect(apiAuthErrorResponse(undefined)).toBeNull();
++  });
++});
++
++describe('withCompany maps failures by type, not by string', () => {
++  it('answers 401 when there is no usable credential', async () => {
++    state.session = null;
++    const response = await withCompany(async () => ({ ok: true }));
++    expect(response.status).toBe(401);
++    await expect(response.json()).resolves.toEqual({ error: 'Unauthorized — company session required' });
++  });
++
++  it('answers 403 when the session is real but no company is linked to it', async () => {
++    state.memberships = [];
++    const handler = vi.fn(async () => ({ ok: true }));
++    const response = await withCompany(handler);
++    expect(response.status).toBe(403);
++    await expect(response.json()).resolves.toEqual({ error: 'Forbidden — no company is linked to this session' });
++    expect(handler).not.toHaveBeenCalled();
++  });
++
++  it('returns the handler result for an authorised caller', async () => {
++    const response = await withCompany(async (auth) => ({ ok: true, companyId: auth.companyId }));
++    expect(response.status).toBe(200);
++    await expect(response.json()).resolves.toEqual({ ok: true, companyId: 'company-1' });
++  });
++
++  it('turns a service-layer emergency stop into the canonical 503', async () => {
++    state.emergencyRows = [{ key: 'emergency_stop_communication', value: JSON.stringify({ enabled: true }) }];
++    const response = await withCompany(async () => {
++      await assertHttpEmergency('POST', 'outbound');
++      return { ok: true };
++    });
++    expect(response.status).toBe(503);
++    expect(response.headers.get('retry-after')).toBe('60');
++    await expect(response.json()).resolves.toMatchObject({
++      error: { code: 'emergency_stop', details: { control: 'stop_communication' } },
++      success: false,
++    });
++  });
++
++  it('maps an ApiAuthError raised inside the handler with its own status', async () => {
++    const response = await withCompany(async () => {
++      throw new ApiAuthError(403, 'ROLE_REQUIRED', 'Forbidden');
++    });
++    expect(response.status).toBe(403);
++    await expect(response.json()).resolves.toEqual({ error: 'Forbidden' });
++  });
++
++  it('keeps a genuine server error a 500', async () => {
++    const response = await withCompany(async () => {
++      throw new Error('boom');
++    });
++    expect(response.status).toBe(500);
++    await expect(response.json()).resolves.toEqual({ error: 'boom' });
++  });
++
++  it('still honours the legacy string errors thrown by handlers', async () => {
++    const unauthorized = await withCompany(async () => {
++      throw new Error('Unauthorized');
++    });
++    expect(unauthorized.status).toBe(401);
++
++    const missing = await withCompany(async () => {
++      throw new Error('Call session not found for this tenant');
++    });
++    expect(missing.status).toBe(404);
++  });
++});
+diff --git a/__tests__/unit/lib/audit-events-client.test.ts b/__tests__/unit/lib/audit-events-client.test.ts
+new file mode 100644
+index 0000000..cec681c
+--- /dev/null
++++ b/__tests__/unit/lib/audit-events-client.test.ts
+@@ -0,0 +1,75 @@
++/**
++ * `writeAuditEvent` and its transaction client.
++ *
++ * An emergency control change writes its audit events inside a transaction, so
++ * a change that fails half-way leaves neither flags nor audit rows behind. That
++ * only holds if the audit write goes through the transaction client the caller
++ * passed: on MySQL the shared client is a different connection, and a row
++ * written through it commits even when the transaction rolls back. On SQLite
++ * both share one connection, so the integration tests cannot show the
++ * difference — which is exactly why the choice of client is pinned here.
++ */
++import { afterEach, describe, expect, it, vi } from 'vitest';
++
++type CreateArgs = { data: Record<string, unknown> };
++
++const shared = vi.hoisted(() => ({
++  create: vi.fn(async (_args: CreateArgs) => ({ id: 'shared' })),
++}));
++
++vi.mock('@/lib/db', () => ({ db: { auditEvent: { create: shared.create } } }));
++
++import { writeAuditEvent } from '@/lib/audit-events';
++
++afterEach(() => {
++  shared.create.mockClear();
++});
++
++describe('writeAuditEvent', () => {
++  it('writes through the client it is given, not the shared client', async () => {
++    const txCreate = vi.fn(async (_args: CreateArgs) => ({ id: 'tx' }));
++
++    await writeAuditEvent({
++      action: 'emergency.activate',
++      resource: 'emergency-control',
++      resourceId: 'global_stop',
++      client: { auditEvent: { create: txCreate } } as never,
++    });
++
++    expect(txCreate).toHaveBeenCalledTimes(1);
++    expect(shared.create).not.toHaveBeenCalled();
++    expect(txCreate.mock.lastCall?.[0].data).toMatchObject({
++      action: 'emergency.activate',
++      resource: 'emergency-control',
++      resourceId: 'global_stop',
++    });
++  });
++
++  it('uses the shared client when no client is given', async () => {
++    await writeAuditEvent({ action: 'emergency.cron_skipped', resource: 'cron-job', resourceId: 'health-check' });
++
++    expect(shared.create).toHaveBeenCalledTimes(1);
++    expect(shared.create.mock.lastCall?.[0].data).toMatchObject({
++      action: 'emergency.cron_skipped',
++      resource: 'cron-job',
++      resourceId: 'health-check',
++    });
++  });
++
++  it('redacts secret-shaped detail keys whichever client it writes through', async () => {
++    const txCreate = vi.fn(async (_args: CreateArgs) => ({ id: 'tx' }));
++
++    await writeAuditEvent({
++      action: 'emergency.activate',
++      resource: 'emergency-control',
++      details: { reason: 'incident', apiKey: 'secret', token: 'secret' },
++      client: { auditEvent: { create: txCreate } } as never,
++    });
++
++    expect(JSON.parse(String(txCreate.mock.lastCall?.[0].data.details))).toEqual({
++      reason: 'incident',
++      apiKey: '[redacted]',
++      token: '[redacted]',
++    });
++  });
++});
+diff --git a/__tests__/unit/lib/auth-v2.test.ts b/__tests__/unit/lib/auth-v2.test.ts
+index cf8e397..773eff9 100755
+--- a/__tests__/unit/lib/auth-v2.test.ts
++++ b/__tests__/unit/lib/auth-v2.test.ts
+@@ -14,6 +14,9 @@ let sessionSequence = 0;
+ 
+ vi.mock('@/lib/db', () => ({
+   db: {
++    // `createSessionToken` stamps `createdAt` with the database clock, so the
++    // revocation floor and the session row are compared on the same clock.
++    $queryRawUnsafe: vi.fn(async () => [{ nowMs: Date.now() }]),
+     // Sessions are bound to the owner's stored role: these suites exercise the
+     // internal (staff) path. The client path is covered in session-audience.test.ts.
+     user: { findUnique: (...args: unknown[]) => mockUserFindUnique(...args) },
+diff --git a/__tests__/unit/lib/governance/database-time.test.ts b/__tests__/unit/lib/governance/database-time.test.ts
+new file mode 100644
+index 0000000..f7cd943
+--- /dev/null
++++ b/__tests__/unit/lib/governance/database-time.test.ts
+@@ -0,0 +1,153 @@
++// @vitest-environment node
++/**
++ * `databaseNowMs` — the database server's clock.
++ *
++ * The platform-wide session revocation compares two values written by different
++ * processes: the revocation floor in `Settings` and the `createdAt` column of
++ * each session row. Both now come from this function, so a host whose clock has
++ * drifted can no longer decide who gets logged out. That makes the function
++ * security-relevant, and three of its properties are load-bearing:
++ *
++ *   - the value is milliseconds since the Unix epoch on both supported engines
++ *     (`UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000` on MySQL/MariaDB,
++ *     `julianday('now')` scaled by 86400000 on SQLite), so neither side of the
++ *     comparison can be off by a factor of 1000;
++ *   - a provider this platform does not run on is refused rather than answered
++ *     from the application clock;
++ *   - a failed query or an unusable value throws `DatabaseClockError` and is
++ *     never replaced by `Date.now()`: a caller that cannot trust the instant
++ *     must not act on it.
++ */
++import { afterEach, describe, expect, it, vi } from 'vitest';
++
++const shared = vi.hoisted(() => ({
++  query: vi.fn(async () => [{ nowMs: 4242 }]),
++}));
++
++vi.mock('@/lib/db', () => ({ db: { $queryRawUnsafe: shared.query } }));
++
++import { DatabaseClockError, databaseNowMs } from '@/lib/governance/database-time';
++
++const ORIGINAL_URL = process.env.DATABASE_URL;
++
++type FakeClient = { $queryRawUnsafe: ReturnType<typeof vi.fn> };
++
++function clientReturning(rows: unknown[]): FakeClient {
++  return { $queryRawUnsafe: vi.fn(async () => rows) };
++}
++
++function sqlOf(client: FakeClient): string {
++  expect(client.$queryRawUnsafe).toHaveBeenCalledTimes(1);
++  return String(client.$queryRawUnsafe.mock.calls[0][0]);
++}
++
++afterEach(() => {
++  if (ORIGINAL_URL === undefined) delete process.env.DATABASE_URL;
++  else process.env.DATABASE_URL = ORIGINAL_URL;
++  shared.query.mockClear();
++});
++
++describe('databaseNowMs', () => {
++  it('reads the MySQL clock in milliseconds', async () => {
++    process.env.DATABASE_URL = 'mysql://user:secret@db.internal:3306/alolabs';
++    const client = clientReturning([{ nowMs: 1767225600123n }]);
++
++    await expect(databaseNowMs(client as never)).resolves.toBe(1767225600123);
++
++    const sql = sqlOf(client);
++    expect(sql).toContain('UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))');
++    // Seconds would put the floor in 1970 and the session rows in 2026.
++    expect(sql).toContain('* 1000');
++    expect(sql).toContain('AS nowMs');
++    // A constant statement with nothing interpolated.
++    expect(sql).not.toContain('secret');
++  });
++
++  it('uses the same statement for MariaDB', async () => {
++    process.env.DATABASE_URL = 'mariadb://user:secret@db.internal:3306/alolabs';
++    const client = clientReturning([{ nowMs: 1767225600123 }]);
++
++    await expect(databaseNowMs(client as never)).resolves.toBe(1767225600123);
++    expect(sqlOf(client)).toContain('UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))');
++  });
++
++  it('coerces a BIGINT returned as a string', async () => {
++    process.env.DATABASE_URL = 'mysql://user:secret@db.internal:3306/alolabs';
++    const client = clientReturning([{ nowMs: '1767225600123' }]);
++
++    await expect(databaseNowMs(client as never)).resolves.toBe(1767225600123);
++  });
++
++  it('reads the SQLite clock in milliseconds', async () => {
++    process.env.DATABASE_URL = 'file:./db/custom.db';
++    const client = clientReturning([{ nowMs: 1767225600123 }]);
++
++    await expect(databaseNowMs(client as never)).resolves.toBe(1767225600123);
++
++    const sql = sqlOf(client);
++    expect(sql).toContain("julianday('now')");
++    // Days since the epoch, scaled to milliseconds.
++    expect(sql).toContain('86400000');
++    expect(sql).toContain('AS nowMs');
++  });
++
++  it('treats an unset DATABASE_URL as SQLite, exactly as the client factory does', async () => {
++    delete process.env.DATABASE_URL;
++    const client = clientReturning([{ nowMs: 1767225600123 }]);
++
++    await expect(databaseNowMs(client as never)).resolves.toBe(1767225600123);
++    expect(sqlOf(client)).toContain("julianday('now')");
++  });
++
++  it('uses the shared client when no client is passed', async () => {
++    process.env.DATABASE_URL = 'mysql://user:secret@db.internal:3306/alolabs';
++
++    await expect(databaseNowMs()).resolves.toBe(4242);
++    expect(shared.query).toHaveBeenCalledTimes(1);
++  });
++
++  it('refuses a provider this platform does not run on, without querying', async () => {
++    process.env.DATABASE_URL = 'postgresql://user:secret@db.internal:5432/alolabs';
++    const client = clientReturning([{ nowMs: 1767225600123 }]);
++
++    await expect(databaseNowMs(client as never)).rejects.toBeInstanceOf(DatabaseClockError);
++    await expect(databaseNowMs(client as never)).rejects.toThrow(/postgresql/);
++    expect(client.$queryRawUnsafe).not.toHaveBeenCalled();
++  });
++
++  it('refuses an unrecognised datasource scheme, without querying', async () => {
++    process.env.DATABASE_URL = 'redis://cache.internal:6379/0';
++    const client = clientReturning([{ nowMs: 1767225600123 }]);
++
++    await expect(databaseNowMs(client as never)).rejects.toBeInstanceOf(DatabaseClockError);
++    expect(client.$queryRawUnsafe).not.toHaveBeenCalled();
++  });
++
++  it('fails when the query fails instead of falling back to the application clock', async () => {
++    process.env.DATABASE_URL = 'mysql://user:secret@db.internal:3306/alolabs';
++    const client: FakeClient = {
++      $queryRawUnsafe: vi.fn(async () => {
++        throw new Error('connection reset by peer');
++      }),
++    };
++
++    await expect(databaseNowMs(client as never)).rejects.toBeInstanceOf(DatabaseClockError);
++    await expect(databaseNowMs(client as never)).rejects.toThrow(/connection reset by peer/);
++  });
++
++  it.each([
++    ['no rows', []],
++    ['a row without the column', [{}]],
++    ['null', [{ nowMs: null }]],
++    ['a non-numeric string', [{ nowMs: 'not-a-number' }]],
++    ['zero', [{ nowMs: 0 }]],
++    ['a negative value', [{ nowMs: -1 }]],
++    ['NaN', [{ nowMs: Number.NaN }]],
++    ['Infinity', [{ nowMs: Number.POSITIVE_INFINITY }]],
++  ])('fails on an unusable value: %s', async (_label, rows) => {
++    process.env.DATABASE_URL = 'mysql://user:secret@db.internal:3306/alolabs';
++    const client = clientReturning(rows as unknown[]);
++
++    await expect(databaseNowMs(client as never)).rejects.toBeInstanceOf(DatabaseClockError);
++  });
++});
+diff --git a/__tests__/unit/lib/integrations.test.ts b/__tests__/unit/lib/integrations.test.ts
+index 3b49dfe..54bfa65 100644
+--- a/__tests__/unit/lib/integrations.test.ts
++++ b/__tests__/unit/lib/integrations.test.ts
+@@ -17,6 +17,19 @@ import {
+ } from '@/lib/integrations';
+ import type { ConnectorContext } from '@/lib/integrations';
+ 
++// The one connector that can send (httpSMS) consults the emergency controls
++// before it dials, and the SSRF audit in `guardedFetch` writes a row. Both go
++// through `@/lib/db`, and this unit test has no database, so it models a
++// readable emergency state with nothing engaged. The gate under an engaged
++// control is covered against a real database in
++// __tests__/security/emergency-communication-stop.test.ts.
++vi.mock('@/lib/db', () => ({
++  db: {
++    settings: { findMany: vi.fn(async () => []) },
++    auditLog: { create: vi.fn(async () => ({})) },
++  },
++}));
++
+ const companyCtx = (overrides: Partial<ConnectorContext> = {}): ConnectorContext => ({
+   companyId: 'company_test',
+   credential: {
+diff --git a/__tests__/unit/lib/operator-notifications.test.ts b/__tests__/unit/lib/operator-notifications.test.ts
+index a759e35..d3b8317 100644
+--- a/__tests__/unit/lib/operator-notifications.test.ts
++++ b/__tests__/unit/lib/operator-notifications.test.ts
+@@ -5,6 +5,13 @@ const store = { rows: [] as Array<Record<string, unknown>> };
+ 
+ vi.mock('@/lib/db', () => ({
+   db: {
++    // `notifyOperator` consults the emergency controls before it pushes to the
++    // operator webhook, and fails closed when they cannot be read. These tests
++    // are about notification bookkeeping, so they model a readable emergency
++    // state with nothing engaged. The gate under an engaged control is covered
++    // against a real database in
++    // __tests__/security/emergency-communication-stop.test.ts.
++    settings: { findMany: vi.fn(async () => []) },
+     notification: {
+       findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+         const metadata = (where.metadata as { contains: string } | undefined)?.contains ?? '';
+diff --git a/__tests__/unit/lib/security/session-manager.test.ts b/__tests__/unit/lib/security/session-manager.test.ts
+index b14f28c..7b2291f 100755
+--- a/__tests__/unit/lib/security/session-manager.test.ts
++++ b/__tests__/unit/lib/security/session-manager.test.ts
+@@ -17,6 +17,9 @@ vi.mock('@/lib/db', () => {
+   };
+   return {
+     db: {
++      // `createSessionToken` stamps `createdAt` with the database clock, so the
++      // revocation floor and the session row are compared on the same clock.
++      $queryRawUnsafe: vi.fn(async () => [{ nowMs: Date.now() }]),
+       user: { findUnique: vi.fn(async ({ where }: any) => ({ id: where.id, role: 'admin', isActive: true })) },
+       session: {
+         create: vi.fn(async ({ data }: any) => {
+diff --git a/mini-services/queue-service/index.ts b/mini-services/queue-service/index.ts
+index 85019b3..a2505cb 100755
+--- a/mini-services/queue-service/index.ts
++++ b/mini-services/queue-service/index.ts
+@@ -1,5 +1,5 @@
+ import { createHash, timingSafeEqual } from 'node:crypto'
+-import { cancelJob, completeJob, dequeue, failJob, type QueueItemData } from '../../src/lib/job-queue'
++import { assertDispatchAllowed, cancelJob, completeJob, dequeue, failJob, QueueStoppedError, type QueueItemData } from '../../src/lib/job-queue'
+ import { createServer } from 'http'
+ import { Server } from 'socket.io'
+ import { mayOperateQueues } from '../../src/lib/access/queue'
+@@ -228,6 +228,20 @@ io.on('connection', (socket) => {
+           ? Math.min(100, Math.max(0, Math.round(priority)))
+           : 5
+ 
++      // Emergency controls: this handler writes the row directly instead of
++      // going through `enqueue()`, so it must apply the same dispatch gate
++      // itself — otherwise a stopped queue still accepts work over the socket.
++      // Fails closed: an unreadable emergency state closes the gate too.
++      try {
++        await assertDispatchAllowed(jobType.trim())
++      } catch (err) {
++        if (err instanceof QueueStoppedError) {
++          socket.emit('job:error', { event: 'job:enqueue', error: 'QUEUE_STOPPED', reason: err.message })
++          return
++        }
++        throw err
++      }
++
+       // Find queue by name
+       const queueRecord = await db.jobQueue.findUnique({ where: { name: queue.trim() } })
+       if (!queueRecord) {
+diff --git a/src/__tests__/lib/auth.test.ts b/src/__tests__/lib/auth.test.ts
+index 1fb12fe..ad5b10c 100755
+--- a/src/__tests__/lib/auth.test.ts
++++ b/src/__tests__/lib/auth.test.ts
+@@ -22,6 +22,9 @@ vi.mock('@/lib/db', () => {
+ 
+   return {
+     db: {
++      // `createSessionToken` stamps `createdAt` with the database clock, so the
++      // revocation floor and the session row are compared on the same clock.
++      $queryRawUnsafe: vi.fn(async () => [{ nowMs: Date.now() }]),
+       user: {
+         findUnique: vi.fn(async ({ where }: any) => state.users.has(where.id)
+           ? state.users.get(where.id)
+diff --git a/src/__tests__/lib/cron-jobs.test.ts b/src/__tests__/lib/cron-jobs.test.ts
+index 19c9f0a..05035d5 100755
+--- a/src/__tests__/lib/cron-jobs.test.ts
++++ b/src/__tests__/lib/cron-jobs.test.ts
+@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+ // what the emergency-control state loader reads: no rows means no control is
+ // engaged, and a rejected read means the scheduler must fail closed.
+ const settingsFindMany = vi.hoisted(() => vi.fn());
++const auditEventCreate = vi.hoisted(() => vi.fn());
+ vi.mock('@/lib/db', () => ({
+   db: {
+     notification: {
+@@ -12,6 +13,10 @@ vi.mock('@/lib/db', () => ({
+     settings: {
+       findMany: settingsFindMany,
+     },
++    // Every job an emergency control refuses is recorded here.
++    auditEvent: {
++      create: auditEventCreate,
++    },
+   },
+ }));
+ 
+@@ -22,12 +27,15 @@ let runJob: typeof import('@/lib/cron-jobs').runJob;
+ let startAll: typeof import('@/lib/cron-jobs').startAll;
+ let stopAll: typeof import('@/lib/cron-jobs').stopAll;
+ let parseCronToInterval: typeof import('@/lib/cron-jobs').parseCronToInterval;
++let MAINTENANCE_JOB_NAMES: typeof import('@/lib/cron-jobs').MAINTENANCE_JOB_NAMES;
+ 
+ describe('Cron Jobs', () => {
+   beforeEach(async () => {
+     vi.useFakeTimers();
+     settingsFindMany.mockReset();
+     settingsFindMany.mockResolvedValue([]);
++    auditEventCreate.mockReset();
++    auditEventCreate.mockResolvedValue({ id: 'audit-1' });
+     // Dynamic import to get fresh module state
+     vi.resetModules();
+     const mod = await import('@/lib/cron-jobs');
+@@ -37,6 +45,7 @@ describe('Cron Jobs', () => {
+     startAll = mod.startAll;
+     stopAll = mod.stopAll;
+     parseCronToInterval = mod.parseCronToInterval;
++    MAINTENANCE_JOB_NAMES = mod.MAINTENANCE_JOB_NAMES;
+   });
+ 
+   afterEach(() => {
+@@ -243,6 +252,127 @@ describe('Cron Jobs', () => {
+       await vi.advanceTimersByTimeAsync(60_000);
+       expect(handler).toHaveBeenCalledTimes(1);
+     });
++
++    // ─── Maintenance allowlist and the audit trail (F-11) ──────────────
++    // A stop freezes unattended work, not the maintenance an incident response
++    // depends on, and every refusal is recorded instead of vanishing.
++
++    it('records an audit event for every job an emergency stop refuses', async () => {
++      const handler = vi.fn();
++      scheduleJob('audited-job', '*/5 * * * *', handler);
++      settingsFindMany.mockResolvedValue([
++        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
++      ]);
++
++      const result = await runJob('audited-job') as any;
++      expect(result.skipped).toBe('emergency');
++      expect(handler).not.toHaveBeenCalled();
++      expect(auditEventCreate).toHaveBeenCalledTimes(1);
++      const data = auditEventCreate.mock.calls[0][0].data;
++      expect(data.action).toBe('emergency.cron_skipped');
++      expect(data.resource).toBe('cron-job');
++      expect(data.resourceId).toBe('audited-job');
++      expect(JSON.parse(data.details)).toMatchObject({
++        job: 'audited-job',
++        trigger: 'manual',
++        reason: result.reason,
++      });
++    });
++
++    it('records an audit event when the state cannot be read', async () => {
++      scheduleJob('unreadable-audited-job', '*/5 * * * *', vi.fn());
++      settingsFindMany.mockRejectedValue(new Error('settings table unavailable'));
++
++      expect((await runJob('unreadable-audited-job') as any).skipped).toBe('emergency');
++      expect(auditEventCreate).toHaveBeenCalledTimes(1);
++      expect(auditEventCreate.mock.calls[0][0].data.action).toBe('emergency.cron_skipped');
++    });
++
++    it('keeps running the maintenance jobs during a global stop, a queue stop and an unreadable state', async () => {
++      const states: Array<() => void> = [
++        () => settingsFindMany.mockResolvedValue([
++          { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
++        ]),
++        () => settingsFindMany.mockResolvedValue([
++          { key: 'emergency:stop_queues', value: 'true' },
++        ]),
++        () => settingsFindMany.mockRejectedValue(new Error('settings table unavailable')),
++      ];
++
++      for (const name of MAINTENANCE_JOB_NAMES) {
++        for (const engage of states) {
++          const handler = vi.fn().mockResolvedValue({ ok: true });
++          scheduleJob(name, '*/5 * * * *', handler);
++          engage();
++          const result = await runJob(name) as any;
++          expect(result.success, `${name} under ${engage}`).toBe(true);
++          expect(handler, `${name} under ${engage}`).toHaveBeenCalledTimes(1);
++          expect(auditEventCreate, `${name} under ${engage}`).not.toHaveBeenCalled();
++        }
++      }
++    });
++
++    it('treats discovery and unknown jobs as work, not maintenance', async () => {
++      settingsFindMany.mockResolvedValue([
++        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
++      ]);
++      for (const name of ['weekly-model-discovery', 'some-new-job']) {
++        const handler = vi.fn();
++        scheduleJob(name, '*/5 * * * *', handler);
++        expect((await runJob(name) as any).skipped, name).toBe('emergency');
++        expect(handler, name).not.toHaveBeenCalled();
++      }
++      expect(auditEventCreate).toHaveBeenCalledTimes(2);
++    });
++
++    it('a failed audit write does not turn a skip into a run', async () => {
++      const handler = vi.fn();
++      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
++      scheduleJob('audit-failure-job', '*/5 * * * *', handler);
++      settingsFindMany.mockResolvedValue([
++        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
++      ]);
++      auditEventCreate.mockRejectedValue(new Error('audit table unavailable'));
++
++      try {
++        const result = await runJob('audit-failure-job') as any;
++        expect(result.skipped).toBe('emergency');
++        expect(handler).not.toHaveBeenCalled();
++        expect(logged).toHaveBeenCalled();
++      } finally {
++        logged.mockRestore();
++      }
++    });
++
++    it('the scheduler audits each refused tick', async () => {
++      const handler = vi.fn().mockResolvedValue(undefined);
++      scheduleJob('interval-audited-job', '* * * * *', handler);
++      settingsFindMany.mockResolvedValue([
++        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
++      ]);
++      startAll();
++
++      await vi.advanceTimersByTimeAsync(60_000);
++      expect(handler).not.toHaveBeenCalled();
++      expect(auditEventCreate).toHaveBeenCalledTimes(1);
++      expect(JSON.parse(auditEventCreate.mock.calls[0][0].data.details)).toMatchObject({
++        job: 'interval-audited-job',
++        trigger: 'scheduled',
++      });
++    });
++
++    it('the scheduler keeps ticking maintenance jobs while a stop is engaged', async () => {
++      const handler = vi.fn().mockResolvedValue(undefined);
++      scheduleJob('health-check', '* * * * *', handler);
++      settingsFindMany.mockResolvedValue([
++        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
++      ]);
++      startAll();
++
++      await vi.advanceTimersByTimeAsync(60_000);
++      expect(handler).toHaveBeenCalledTimes(1);
++      expect(auditEventCreate).not.toHaveBeenCalled();
++    });
+   });
+ 
+   // ─── startAll & stopAll ─────────────────────────────────────────
+diff --git a/src/__tests__/lib/session-audience.test.ts b/src/__tests__/lib/session-audience.test.ts
+index 287be78..cd5b48a 100644
+--- a/src/__tests__/lib/session-audience.test.ts
++++ b/src/__tests__/lib/session-audience.test.ts
+@@ -18,6 +18,9 @@ vi.mock('@/lib/db', () => {
+   ) ?? null;
+   return {
+     db: {
++      // `createSessionToken` stamps `createdAt` with the database clock, so the
++      // revocation floor and the session row are compared on the same clock.
++      $queryRawUnsafe: vi.fn(async () => [{ nowMs: Date.now() }]),
+       user: {
+         findUnique: vi.fn(async ({ where }: any) => state.users.get(where.id) ?? null),
+       },
+diff --git a/src/__tests__/lib/session-keyspace.test.ts b/src/__tests__/lib/session-keyspace.test.ts
+index 87ad8f4..7ebce82 100644
+--- a/src/__tests__/lib/session-keyspace.test.ts
++++ b/src/__tests__/lib/session-keyspace.test.ts
+@@ -27,6 +27,9 @@ vi.mock('@/lib/db', () => {
+   };
+   return {
+     db: {
++      // `createSessionToken` stamps `createdAt` with the database clock, so the
++      // revocation floor and the session row are compared on the same clock.
++      $queryRawUnsafe: vi.fn(async () => [{ nowMs: Date.now() }]),
+       user: { findUnique: vi.fn(async ({ where }: any) => ({ id: where.id, role: 'admin', isActive: true })) },
+       session: {
+         create: vi.fn(async ({ data }: any) => {
+diff --git a/src/__tests__/lib/session-manager.test.ts b/src/__tests__/lib/session-manager.test.ts
+index 0831e3c..a8670da 100755
+--- a/src/__tests__/lib/session-manager.test.ts
++++ b/src/__tests__/lib/session-manager.test.ts
+@@ -27,6 +27,9 @@ vi.mock('@/lib/db', () => {
+   };
+   return {
+     db: {
++      // `createSessionToken` stamps `createdAt` with the database clock, so the
++      // revocation floor and the session row are compared on the same clock.
++      $queryRawUnsafe: vi.fn(async () => [{ nowMs: Date.now() }]),
+       user: {
+         findUnique: vi.fn(async ({ where }: any) => state.users.has(where.id)
+           ? state.users.get(where.id)
+diff --git a/src/app/api/auth/password-reset/route.ts b/src/app/api/auth/password-reset/route.ts
+index 5f864bd..7770e77 100755
+--- a/src/app/api/auth/password-reset/route.ts
++++ b/src/app/api/auth/password-reset/route.ts
+@@ -7,8 +7,21 @@ import { passwordPolicySchema } from '@/lib/auth/password-policy';
+ import { parseBody } from '@/lib/validators';
+ import crypto from 'node:crypto';
+ import { checkLimit } from '@/lib/security/rate-limiter';
++import { evaluateHttpEmergency } from '@/lib/governance/http';
+ import { SMTPEmailService } from '@/lib/email/smtp';
+ 
++/**
++ * Emergency refusal for this public endpoint. The body is deliberately generic
++ * (no control name): the caller is told the service is unavailable, nothing
++ * about which control is engaged.
++ */
++function temporarilyUnavailable() {
++  return NextResponse.json(
++    { success: false, error: 'SERVICE_UNAVAILABLE', message: 'Password recovery is temporarily unavailable.' },
++    { status: 503, headers: { 'retry-after': '60' } },
++  );
++}
++
+ const digest = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
+ 
+ const RESET_TOKEN_EXPIRY_MS = 900_000; // 15 minutes
+@@ -28,6 +41,11 @@ function getClientIp(request: NextRequest): string {
+ 
+ export async function POST(request: NextRequest) {
+   try {
++    // Emergency controls: both halves of this endpoint change state (issue a
++    // recovery code, or rotate the password), so a global stop, read-only mode
++    // or an unreadable emergency state refuses them.
++    if (!(await evaluateHttpEmergency(request.method, 'mutating')).allowed) return temporarilyUnavailable();
++
+     const body = await request.json().catch(() => null);
+     const parsed = parseBody(resetRequestSchema, body);
+     if (parsed.error) {
+@@ -42,6 +60,11 @@ export async function POST(request: NextRequest) {
+       return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 });
+     }
+     if (!token) {
++      // Emergency controls: delivering the recovery code is an outbound email.
++      // It is refused while communication is stopped — before a code is minted,
++      // so no credential is left waiting for a message that will never go out.
++      if (!(await evaluateHttpEmergency(request.method, 'outbound')).allowed) return temporarilyUnavailable();
++
+       // SECURITY AUDIT: Enforce server-only access and validate SMTP config
+       if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
+         console.error('[Password Reset] SMTP configuration missing or incomplete');
+diff --git a/src/app/api/public/contact/route.ts b/src/app/api/public/contact/route.ts
+index d3a84f0..72e5aa2 100644
+--- a/src/app/api/public/contact/route.ts
++++ b/src/app/api/public/contact/route.ts
+@@ -2,6 +2,7 @@ import { readMailAccount } from '@/lib/email/account-credentials';
+ import { NextRequest, NextResponse } from 'next/server';
+ import { resolveClientIp } from '@/lib/request-ip';
+ import { db } from '@/lib/db';
++import { evaluateHttpEmergency } from '@/lib/governance/http';
+ import { SMTPEmailService } from '@/lib/email/smtp';
+ import type { SMTPConfig, EmailMessage } from '@/lib/email/types';
+ 
+@@ -107,6 +108,12 @@ function validate(body: Record<string, unknown>): { ok: true; enquiry: Enquiry }
+ 
+ async function notifyHouse(enquiry: Enquiry): Promise<boolean> {
+   try {
++    // Emergency controls: the notification is an outbound email, so it is
++    // suppressed while communication is stopped (and during a global stop,
++    // read-only mode or an unreadable state). The lead itself is still
++    // recorded — that is an internal write, not communication.
++    if (!(await evaluateHttpEmergency('POST', 'outbound')).allowed) return false;
++
+     const settings = await db.settings.findMany({ where: { key: { startsWith: 'email:account:' } } });
+     for (const setting of settings) {
+       let account: {
+@@ -175,6 +182,17 @@ function escapeHtml(value: string): string {
+ // ─── Handler ─────────────────────────────────────────────────────────────────
+ 
+ export async function POST(request: NextRequest) {
++  // Emergency controls: recording an enquiry writes tenant data, so a global
++  // stop, read-only mode or an unreadable emergency state refuses the request
++  // outright. The response is deliberately generic — an anonymous caller is
++  // told the form is unavailable, not which control is engaged.
++  if (!(await evaluateHttpEmergency(request.method, 'mutating')).allowed) {
++    return NextResponse.json(
++      { ok: false, message: `The form is temporarily unavailable. Please email ${HOUSE_EMAIL}.` },
++      { status: 503, headers: { 'retry-after': '60' } },
++    );
++  }
++
+   // Previously took the LEFTMOST x-forwarded-for entry with no TRUST_PROXY
+   // gate — the one value the caller writes. Delegated to the canonical resolver.
+   const ip = resolveClientIp(request);
+diff --git a/src/app/api/v1/voice/calls/route.ts b/src/app/api/v1/voice/calls/route.ts
+index de1bb18..cf4f13b 100644
+--- a/src/app/api/v1/voice/calls/route.ts
++++ b/src/app/api/v1/voice/calls/route.ts
+@@ -1,6 +1,7 @@
+ import { NextResponse } from 'next/server'
+ import { v1Handler, V1Error } from '@/lib/v1'
+ import { db } from '@/lib/db'
++import { evaluateHttpEmergency } from '@/lib/governance/http'
+ import { startCall } from '@/lib/voice/call-service'
+ import { isDncBlocked } from '@/lib/voice/consent'
+ import { identifyCaller } from '@/lib/voice/customers'
+@@ -44,6 +45,12 @@ export const GET = v1Handler(async ({ identity }, request) => {
+ })
+ 
+ export const POST = v1Handler(async ({ identity }, request) => {
++  // Emergency controls: an API-key caller could otherwise keep dialling while
++  // communication is stopped (the API-key block is a separate control).
++  // `startCall` enforces the same gate at the service layer.
++  const emergency = await evaluateHttpEmergency(request.method, 'outbound');
++  if (!emergency.allowed) throw new V1Error(emergency.reason, 503, 'EMERGENCY_STOP')
++
+   const rate = await checkRateLimit(`voice:calls:post:${identity.companyId}`, 30, 60_000)
+   if (!rate.allowed) throw new V1Error('Rate limited: max 30 call starts per minute', 429, 'RATE_LIMITED')
+ 
+diff --git a/src/app/api/voice/calls/route.ts b/src/app/api/voice/calls/route.ts
+index 8ddddcf..a34cf65 100644
+--- a/src/app/api/voice/calls/route.ts
++++ b/src/app/api/voice/calls/route.ts
+@@ -1,5 +1,6 @@
+ import { db } from '@/lib/db'
+-import { readJson, requireString, optionalString, optionalNumber, withCompany } from '@/lib/voice/api-helpers'
++import { readJson, requireString, optionalString, optionalNumber, withCompany, RawResponse } from '@/lib/voice/api-helpers'
++import { emergencyMutationResponse } from '@/lib/governance/http'
+ import { startCall, answerCall, endCall, holdCall, transferCall } from '@/lib/voice/call-service'
+ import { beginConversation } from '@/lib/voice/conversation-service'
+ import { isCallState } from '@/lib/voice/call-state'
+@@ -54,6 +55,13 @@ const CALLS_RATE_WINDOW_MS = 60_000
+ 
+ export async function POST(request: Request) {
+   return withCompany(async (auth) => {
++    // Emergency controls: starting a call is outbound communication. `startCall`
++    // enforces the same gate at the service layer; this route-level check makes
++    // the refusal explicit and earlier, before rate-limit budget, idempotency
++    // bookkeeping, suppression and quota work.
++    const emergencyBlock = await emergencyMutationResponse(request.method, { kind: 'outbound' });
++    if (emergencyBlock) return new RawResponse(emergencyBlock);
++
+     const rate = await checkRateLimit(`voice:calls:post:${auth.companyId}`, CALLS_RATE_LIMIT, CALLS_RATE_WINDOW_MS)
+     if (!rate.allowed) {
+       throw new Error(`rate limited: max ${CALLS_RATE_LIMIT} call starts per minute for this tenant`)
+diff --git a/src/app/api/whatsapp/inbox/[id]/route.ts b/src/app/api/whatsapp/inbox/[id]/route.ts
+index 55cc2a6..a293e72 100644
+--- a/src/app/api/whatsapp/inbox/[id]/route.ts
++++ b/src/app/api/whatsapp/inbox/[id]/route.ts
+@@ -1,5 +1,6 @@
+ import { NextRequest, NextResponse } from 'next/server';
+ import { requireCompanyAuth } from '@/lib/api-auth';
++import { emergencyMutationResponse } from '@/lib/governance/http';
+ import {
+   getConversationMessages,
+   markConversationRead,
+@@ -46,6 +47,14 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
+ export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+   try {
+     const user = await requireCompanyAuth();
++    // Emergency controls: an agent reply leaves the platform through the
++    // WhatsApp API, so the communication stop applies, as do a global stop,
++    // read-only mode and an unreadable emergency state. The check runs after
++    // authentication (an anonymous caller is told to log in, not that an
++    // incident is on) and before anything is sent or written.
++    const emergencyBlock = await emergencyMutationResponse(request.method, { kind: 'outbound' });
++    if (emergencyBlock) return emergencyBlock;
++
+     const { id } = await context.params;
+     const conversationId = decodeURIComponent(id);
+ 
+diff --git a/src/lib/api-auth.ts b/src/lib/api-auth.ts
+index 030333f..05e429a 100755
+--- a/src/lib/api-auth.ts
++++ b/src/lib/api-auth.ts
+@@ -16,6 +16,70 @@ export interface AuthenticatedUser {
+   companyRole?: string
+ }
+ 
++/**
++ * Why an `api-auth` guard refused. The HTTP status is always 401 (no usable
++ * credential) or 403 (a credential that is real but not allowed here); there is
++ * deliberately no "permissive" variant.
++ */
++export type ApiAuthErrorCode =
++  | 'UNAUTHORIZED'            // missing, malformed, expired, revoked or wrong-audience credential
++  | 'COMPANY_REQUIRED'        // authenticated, but no single company can be resolved for the caller
++  | 'COMPANY_ROLE_REQUIRED'   // resolved in the company, but the membership role is not one of those named
++  | 'COMPANY_ADMIN_REQUIRED'  // resolved in the company, but the caller is neither its owner nor an admin
++  | 'ROLE_REQUIRED';          // authenticated, but the platform role is not one of those named
++
++/**
++ * The error every `require*` guard in this module throws.
++ *
++ * `message` is still exactly `'Unauthorized'` or `'Forbidden'`: around 260
++ * routes map failures by comparing that string, so changing it would silently
++ * turn a refusal into a 500. `status` and `code` are what wrappers should use
++ * from now on (see `apiAuthErrorResponse`), which is what makes the decision
++ * identical in every route instead of depending on how a `catch` block was
++ * written.
++ */
++export class ApiAuthError extends Error {
++  readonly status: 401 | 403
++  readonly code: ApiAuthErrorCode
++
++  constructor(status: 401 | 403, code: ApiAuthErrorCode, message: 'Unauthorized' | 'Forbidden') {
++    super(message)
++    this.name = 'ApiAuthError'
++    this.status = status
++    this.code = code
++  }
++}
++
++/**
++ * Map an authorisation failure to the response a route should send, or `null`
++ * when the error is not one (so a real server error still becomes a 500).
++ *
++ *   const failure = apiAuthErrorResponse(error)
++ *   if (failure) return NextResponse.json({ error: failure.error }, { status: failure.status })
++ */
++export function apiAuthErrorResponse(
++  error: unknown,
++): { error: string; status: 401 | 403; code: ApiAuthErrorCode } | null {
++  return error instanceof ApiAuthError
++    ? { error: error.message, status: error.status, code: error.code }
++    : null
++}
++
++/**
++ * Resolve the caller from the request, or `null`.
++ *
++ * Every rejection is a refusal, never a fallback to a weaker identity:
++ *   - no `Authorization: Bearer` header and no `session-token` cookie → null;
++ *   - a malformed, expired, revoked or wrong-audience token → null
++ *     (`verifySessionToken` is the single source of truth for all of these);
++ *   - an unknown, inactive or non-internal account → null;
++ *   - `x-company-id` / `x-company-slug` is a *request*, never an authority: it
++ *     is honoured only when the caller holds a membership for that company (or
++ *     is the platform owner, `super_admin`), and an unknown company is null;
++ *   - with no company named and more than one membership the caller is
++ *     ambiguous, so no company is returned and `requireCompanyAuth` refuses.
++ * The caller's role and company role are always read from the database.
++ */
+ export async function getAuthUser(request?: NextRequest): Promise<AuthenticatedUser | null> {
+   try {
+     const headersList = request ? request.headers : await headers()
+@@ -96,21 +160,21 @@ export async function getAuthUser(request?: NextRequest): Promise<AuthenticatedU
+ 
+ export async function requireAuth(request?: NextRequest): Promise<AuthenticatedUser> {
+   const user = await getAuthUser(request)
+-  if (!user) throw new Error('Unauthorized')
++  if (!user) throw new ApiAuthError(401, 'UNAUTHORIZED', 'Unauthorized')
+   return user
+ }
+ 
+ export async function requireCompanyAuth(): Promise<AuthenticatedUser & { companyId: string }> {
+   const user = await requireAuth()
+   const companyId = user.companyId
+-  if (!companyId) throw new Error('Forbidden')
++  if (!companyId) throw new ApiAuthError(403, 'COMPANY_REQUIRED', 'Forbidden')
+   return { ...user, companyId }
+ }
+ 
+ export async function requireCompanyRole(...roles: string[]): Promise<AuthenticatedUser & { companyId: string; companyRole: string }> {
+   const user = await requireCompanyAuth()
+   const companyRole = user.companyRole
+-  if (!companyRole || !roles.includes(companyRole)) throw new Error('Forbidden')
++  if (!companyRole || !roles.includes(companyRole)) throw new ApiAuthError(403, 'COMPANY_ROLE_REQUIRED', 'Forbidden')
+   return { ...user, companyRole }
+ }
+ 
+@@ -120,12 +184,12 @@ export function canManageCompany(user: Pick<AuthenticatedUser, 'role' | 'company
+ 
+ export async function requireCompanyAdmin(): Promise<AuthenticatedUser & { companyId: string }> {
+   const user = await requireCompanyAuth()
+-  if (!canManageCompany(user)) throw new Error('Forbidden')
++  if (!canManageCompany(user)) throw new ApiAuthError(403, 'COMPANY_ADMIN_REQUIRED', 'Forbidden')
+   return user
+ }
+ 
+ export async function requireRole(...roles: string[]): Promise<AuthenticatedUser> {
+   const user = await requireAuth()
+-  if (!roles.includes(user.role)) throw new Error('Forbidden')
++  if (!roles.includes(user.role)) throw new ApiAuthError(403, 'ROLE_REQUIRED', 'Forbidden')
+   return user
+ }
+diff --git a/src/lib/audit-events.ts b/src/lib/audit-events.ts
+index 0e1ae66..b37d4ae 100644
+--- a/src/lib/audit-events.ts
++++ b/src/lib/audit-events.ts
+@@ -1,3 +1,4 @@
++import type { Prisma, PrismaClient } from '@prisma/client';
+ import { db } from '@/lib/db';
+ 
+ const SECRET_KEY = /(token|password|secret|authorization|cookie|api[-_]?key|credential|email|phone)/i;
+@@ -27,11 +28,18 @@ export interface AuditEventInput {
+   requestId?: string | null;
+   ipAddress?: string | null;
+   details?: Record<string, unknown>;
++  /**
++   * Transaction client, when the event must commit or roll back together with
++   * a larger unit of work (for example a multi-control emergency change). The
++   * shared client is used when this is absent.
++   */
++  client?: PrismaClient | Prisma.TransactionClient;
+ }
+ 
+ /** Persist an append-only audit event. Callers doing privileged writes fail closed if this fails. */
+ export async function writeAuditEvent(input: AuditEventInput): Promise<void> {
+-  await db.auditEvent.create({
++  const client = input.client ?? db;
++  await client.auditEvent.create({
+     data: {
+       actorUserId: input.actorUserId ?? null,
+       companyId: input.companyId ?? null,
+diff --git a/src/lib/auth.ts b/src/lib/auth.ts
+index e8fc8ca..4ae9faf 100755
+--- a/src/lib/auth.ts
++++ b/src/lib/auth.ts
+@@ -7,6 +7,7 @@ import { removeSessionFromIndex, removeSessionIndexEntry, userSessionsKey } from
+ import { audienceForRole, audienceForToken, type Audience } from './access/surfaces';
+ import { recordAccessViolation } from './access/audit';
+ import { loadGovernanceState } from './governance/emergency-state';
++import { databaseNowMs } from './governance/database-time';
+ 
+ const SALT_ROUNDS = 12;
+ const JWT_EXPIRES_IN = '24h';
+@@ -199,6 +200,13 @@ export async function createSessionToken(userId: string, options: SessionCreateO
+     ? options.ttlHours
+     : SESSION_TTL_HOURS;
+   const expiresAt = new Date(now.getTime() + ttlHours * 60 * 60 * 1000);
++  // `createdAt` is stamped with the database clock, because the revocation floor
++  // written by the `revoke_sessions` emergency control is compared with it in
++  // every process: both sides have to be the same clock, or a host that has
++  // drifted decides who gets logged out (see `./governance/database-time`).
++  // Expiry and idle tracking stay on the application clock, which is what
++  // verifies them.
++  const createdAt = new Date(await databaseNowMs());
+   const pendingHash = `pending:${crypto.randomBytes(24).toString('hex')}`;
+   const session = await db.session.create({
+     data: {
+@@ -210,7 +218,7 @@ export async function createSessionToken(userId: string, options: SessionCreateO
+       ipAddress: options.ipAddress?.slice(0, 191),
+       userAgent: options.userAgent?.slice(0, 191),
+       isRefreshToken: options.isRefreshToken ?? false,
+-      createdAt: now,
++      createdAt,
+       lastUsedAt: now,
+       expiresAt,
+     },
+diff --git a/src/lib/cron-jobs.ts b/src/lib/cron-jobs.ts
+index 16352ae..337c229 100755
+--- a/src/lib/cron-jobs.ts
++++ b/src/lib/cron-jobs.ts
+@@ -9,6 +9,7 @@
+ // ─── Types ────────────────────────────────────────────────────────────────────
+ 
+ import { loadGovernanceState } from './governance/emergency-state';
++import { writeAuditEvent } from './audit-events';
+ 
+ export interface CronJob {
+   name: string;
+@@ -112,14 +113,45 @@ export function scheduleJob(
+  * Returns whatever the handler returns.
+  */
+ /**
+- * Why scheduled work is paused, or `null` when it may run.
++ * Jobs that keep the platform observable and tidy while a stop is engaged.
++ *
++ * An emergency stop is meant to freeze unattended *work* — agent runs, queue
++ * processing, outbound messages — not the maintenance an incident response
++ * depends on. Pausing these jobs meant a stop also silenced health checks,
++ * stopped expired sessions from being cleaned up and let usage figures go
++ * stale, with nothing in the audit trail to say why.
++ *
++ * They are also the jobs that are safe when the control state cannot be read:
++ * each one fails on its own if the database is the thing that is unavailable,
++ * and none of them performs platform work on a tenant's behalf.
++ *
++ * Deliberately NOT on this list: `weekly-model-discovery`, which reaches out to
++ * external AI providers — exactly the kind of unattended outbound activity a
++ * stop exists to halt — and any job registered by other code, which is treated
++ * as work.
++ */
++export const MAINTENANCE_JOB_NAMES: ReadonlySet<string> = new Set([
++  'health-check',
++  'session-cleanup',
++  'notification-cleanup',
++  'usage-aggregation',
++  'temporary-agent-cleanup',
++]);
++
++export function isMaintenanceJob(name: string): boolean {
++  return MAINTENANCE_JOB_NAMES.has(name);
++}
++
++/**
++ * Why a scheduled job is paused, or `null` when it may run.
+  *
+  * Scheduled jobs are unattended background execution: during a global stop or
+  * a queue stop they must not run, and when the emergency state cannot be read
+  * they must not run either (fail closed). The check is the shared cached
+  * loader, so it costs one settings read per cache window, not one per tick.
+  */
+-async function emergencyPauseReason(): Promise<string | null> {
++async function emergencyPauseReason(name: string): Promise<string | null> {
++  if (isMaintenanceJob(name)) return null;
+   const state = await loadGovernanceState();
+   if (state.source === 'unavailable') {
+     return 'Emergency controls could not be read; scheduled jobs are paused.';
+@@ -129,14 +161,35 @@ async function emergencyPauseReason(): Promise<string | null> {
+   return null;
+ }
+ 
++/**
++ * Record that a scheduled job was refused by the emergency controls.
++ *
++ * Best effort by design: when the database is what is unavailable, the audit
++ * write fails too, and a skip must still be a skip rather than a job that runs
++ * because its audit row could not be written. The log line is the fallback.
++ */
++async function auditEmergencySkip(name: string, reason: string, trigger: 'manual' | 'scheduled'): Promise<void> {
++  try {
++    await writeAuditEvent({
++      action: 'emergency.cron_skipped',
++      resource: 'cron-job',
++      resourceId: name,
++      details: { job: name, trigger, reason },
++    });
++  } catch (error) {
++    console.error(`[cron] Job '${name}' was skipped (${reason}) and the audit event could not be written:`, error);
++  }
++}
++
+ export async function runJob(name: string): Promise<unknown> {
+   const job = registry.get(name);
+   if (!job) {
+     throw new Error(`Cron job '${name}' is not registered`);
+   }
+ 
+-  const paused = await emergencyPauseReason();
++  const paused = await emergencyPauseReason(name);
+   if (paused) {
++    await auditEmergencySkip(name, paused, 'manual');
+     return { success: false, skipped: 'emergency', reason: paused, durationMs: 0 };
+   }
+ 
+@@ -179,9 +232,13 @@ export function startAll(): void {
+       job.lastRunAt = new Date();
+       job.nextRunAt = new Date(Date.now() + job.intervalMs);
+       try {
+-        // Scheduled work is paused while an emergency stop is engaged.
+-        const paused = await emergencyPauseReason();
+-        if (paused) return;
++        // Scheduled work is paused while an emergency stop is engaged, and
++        // every refusal is recorded.
++        const paused = await emergencyPauseReason(job.name);
++        if (paused) {
++          await auditEmergencySkip(job.name, paused, 'scheduled');
++          return;
++        }
+         await job.handler();
+       } catch (error) {
+         console.error(`[cron] Job '${job.name}' failed:`, error);
+diff --git a/src/lib/governance/database-time.ts b/src/lib/governance/database-time.ts
+new file mode 100644
+index 0000000..3ac8285
+--- /dev/null
++++ b/src/lib/governance/database-time.ts
+@@ -0,0 +1,64 @@
++/**
++ * The database server's clock.
++ *
++ * Two values are compared to decide whether a session survived a platform-wide
++ * revocation: the revocation floor stored in `Settings`, and the `createdAt`
++ * column of the session row. They are written by different processes at
++ * different times, so they must come from one clock — the database's. If either
++ * side used an application host's clock, the answer would depend on how far
++ * that host has drifted from the others: a fast host revokes sessions issued
++ * after the stop, a slow one lets sessions issued before it survive.
++ *
++ * `UNIX_TIMESTAMP` (MySQL / MariaDB) and `julianday` (SQLite) both yield an
++ * absolute epoch value, so the result does not depend on the connection's time
++ * zone. A provider this platform does not run on is refused rather than
++ * silently falling back to the application clock: a caller that cannot trust
++ * the instant must not act on it.
++ */
++import type { Prisma, PrismaClient } from '@prisma/client';
++import { db } from '@/lib/db';
++import { isMySqlCompatible, parseDatasource } from '@/lib/production-database';
++
++export type DatabaseTimeClient = PrismaClient | Prisma.TransactionClient;
++
++export class DatabaseClockError extends Error {
++  constructor(message: string) {
++    super(message);
++    this.name = 'DatabaseClockError';
++  }
++}
++
++/** Current instant according to the database server, in milliseconds since the Unix epoch. */
++export async function databaseNowMs(client: DatabaseTimeClient = db): Promise<number> {
++  const datasource = parseDatasource(process.env.DATABASE_URL);
++  // An unset URL resolves to the default SQLite file, exactly as `db.ts` does.
++  const provider = datasource?.provider ?? 'sqlite';
++  const sql = isMySqlCompatible(datasource)
++    ? 'SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000 AS SIGNED) AS nowMs'
++    : provider === 'sqlite'
++      ? "SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) AS nowMs"
++      : null;
++  if (!sql) {
++    throw new DatabaseClockError(
++      `The database clock cannot be read on a ${provider} datasource.`,
++    );
++  }
++
++  let raw: unknown;
++  try {
++    // A constant statement with no parameters: nothing to interpolate.
++    const rows = await client.$queryRawUnsafe<Array<{ nowMs: unknown }>>(sql);
++    raw = rows?.[0]?.nowMs;
++  } catch (error) {
++    throw new DatabaseClockError(
++      `The database clock could not be read: ${error instanceof Error ? error.message : 'unknown error'}`,
++    );
++  }
++
++  // MySQL returns a BIGINT as `bigint`; SQLite returns an INTEGER as `number`.
++  const nowMs = typeof raw === 'bigint' || typeof raw === 'string' ? Number(raw) : raw;
++  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs) || nowMs <= 0) {
++    throw new DatabaseClockError('The database clock returned an unusable value.');
++  }
++  return nowMs;
++}
+diff --git a/src/lib/governance/emergency.ts b/src/lib/governance/emergency.ts
+index 98f20a4..b42855b 100644
+--- a/src/lib/governance/emergency.ts
++++ b/src/lib/governance/emergency.ts
+@@ -24,8 +24,10 @@
+  * channels) and reads the state through `./emergency-state`.
+  */
+ 
++import type { Prisma, PrismaClient } from '@prisma/client';
+ import { db } from '@/lib/db';
+ import { writeAuditEvent } from '@/lib/audit-events';
++import { databaseNowMs } from './database-time';
+ import { SESSION_KEY_PREFIX } from '@/lib/session-token';
+ import {
+   SESSION_REVOCATION_KEY,
+@@ -39,6 +41,12 @@ export const EMERGENCY_OWNER_ROLE = 'super_admin';
+ /** Minimum length of the reason required to lift a control. */
+ export const MIN_LIFT_REASON_LENGTH = 8;
+ 
++/**
++ * The database client a control change runs on: the shared client, or a
++ * transaction client when several controls must commit or roll back together.
++ */
++type EmergencyDbClient = PrismaClient | Prisma.TransactionClient;
++
+ const USER_SESSIONS_INDEX_PREFIX = 'user:sessions:';
+ 
+ export type EmergencyControlId =
+@@ -203,6 +211,7 @@ function normaliseReason(reason: unknown): string {
+ }
+ 
+ async function persistFlags(
++  client: EmergencyDbClient,
+   definition: EmergencyControlDefinition,
+   enabled: boolean,
+   actor: EmergencyActor,
+@@ -222,18 +231,18 @@ async function persistFlags(
+   });
+   // Both key namespaces are written so neither console can show a state the
+   // loader disagrees with. The loader ORs the two, so lifting must clear both.
+-  await db.settings.upsert({
++  await client.settings.upsert({
+     where: { key: definition.key },
+     update: { value: canonical, type: 'json', updatedAt: at },
+     create: { key: definition.key, value: canonical, type: 'json' },
+   });
+-  await db.settings.upsert({
++  await client.settings.upsert({
+     where: { key: definition.legacyKey },
+     update: { value: legacy, type: 'json', updatedAt: at },
+     create: { key: definition.legacyKey, value: legacy, type: 'json' },
+   });
+   // The emergency panel lists activity from `ServerLog`; keep that feed working.
+-  await db.serverLog.create({
++  await client.serverLog.create({
+     data: {
+       level: enabled ? 'error' : 'info',
+       message: `emergency: ${definition.key} ${enabled ? 'ACTIVATED' : 'DEACTIVATED'}`,
+@@ -247,11 +256,32 @@ async function persistFlags(
+   });
+ }
+ 
+-async function revokeAllSessions(actor: EmergencyActor, at: Date): Promise<Record<string, number>> {
++async function revokeAllSessions(
++  client: EmergencyDbClient,
++  actor: EmergencyActor,
++  at: Date,
++): Promise<Record<string, number>> {
+   // Floor first: every process starts rejecting sessions issued at or before
+   // this instant immediately, before the row updates land.
+-  const floor = at.toISOString();
+-  await db.settings.upsert({
++  //
++  // The instant comes from the database clock, not from this process, and
++  // `createSessionToken` stamps every new session with the same clock, so the
++  // two sides of the comparison in `verifySessionToken` cannot disagree because
++  // two hosts do. Reading the clock is the first thing that happens: if it
++  // cannot be read, nothing has been written and the control change fails as a
++  // whole rather than revoking against a floor nobody can trust.
++  let floorMs: number;
++  try {
++    floorMs = await databaseNowMs(client);
++  } catch (error) {
++    throw new EmergencyControlError(
++      500,
++      'DATABASE_CLOCK_UNAVAILABLE',
++      `${error instanceof Error ? error.message : 'The database clock could not be read.'} Sessions were not revoked.`,
++    );
++  }
++  const floor = new Date(floorMs).toISOString();
++  await client.settings.upsert({
+     where: { key: SESSION_REVOCATION_KEY },
+     update: {
+       value: JSON.stringify({ revokedAt: floor, revokedBy: actor.userId }),
+@@ -264,12 +294,12 @@ async function revokeAllSessions(actor: EmergencyActor, at: Date): Promise<Recor
+       type: 'json',
+     },
+   });
+-  const sessions = await db.session.updateMany({
++  const sessions = await client.session.updateMany({
+     where: { revokedAt: null },
+     data: { revokedAt: at },
+   });
+-  const legacy = await db.settings.deleteMany({ where: { key: { startsWith: SESSION_KEY_PREFIX } } });
+-  const indexes = await db.settings.deleteMany({ where: { key: { startsWith: USER_SESSIONS_INDEX_PREFIX } } });
++  const legacy = await client.settings.deleteMany({ where: { key: { startsWith: SESSION_KEY_PREFIX } } });
++  const indexes = await client.settings.deleteMany({ where: { key: { startsWith: USER_SESSIONS_INDEX_PREFIX } } });
+   return {
+     sessionsRevoked: sessions.count,
+     legacySessionRowsRemoved: legacy.count,
+@@ -278,6 +308,7 @@ async function revokeAllSessions(actor: EmergencyActor, at: Date): Promise<Recor
+ }
+ 
+ async function cancelQueueWork(
++  client: EmergencyDbClient,
+   control: EmergencyControlId,
+   gpuOnly: boolean,
+   at: Date,
+@@ -294,43 +325,44 @@ async function cancelQueueWork(
+   };
+ 
+   if (!gpuOnly) {
+-    const cancelled = await db.queueItem.updateMany({ where: active, data });
++    const cancelled = await client.queueItem.updateMany({ where: active, data });
+     return { queueItemsCancelled: cancelled.count };
+   }
+ 
+-  const candidates = await db.queueItem.findMany({ where: active, select: { id: true, jobType: true } });
++  const candidates = await client.queueItem.findMany({ where: active, select: { id: true, jobType: true } });
+   const ids = candidates.filter((item) => isGpuJobType(item.jobType)).map((item) => item.id);
+   if (ids.length === 0) return { queueItemsCancelled: 0 };
+-  const cancelled = await db.queueItem.updateMany({
++  const cancelled = await client.queueItem.updateMany({
+     where: { id: { in: ids }, status: { in: activeStatuses } },
+     data,
+   });
+   return { queueItemsCancelled: cancelled.count };
+ }
+ 
+-async function countKeysBlocked(): Promise<Record<string, number>> {
++async function countKeysBlocked(client: EmergencyDbClient): Promise<Record<string, number>> {
+   const [companyKeys, platformKeys] = await Promise.all([
+-    db.companyApiKey.count({ where: { isActive: true } }),
+-    db.aiApiKey.count({ where: { isActive: true, revokedAt: null } }),
++    client.companyApiKey.count({ where: { isActive: true } }),
++    client.aiApiKey.count({ where: { isActive: true, revokedAt: null } }),
+   ]);
+   return { companyKeysBlocked: companyKeys, platformKeysBlocked: platformKeys };
+ }
+ 
+ async function applyActivationEffects(
++  client: EmergencyDbClient,
+   definition: EmergencyControlDefinition,
+   actor: EmergencyActor,
+   at: Date,
+ ): Promise<Record<string, number | string | boolean>> {
+   switch (definition.id) {
+     case 'revoke_sessions':
+-      return revokeAllSessions(actor, at);
++      return revokeAllSessions(client, actor, at);
+     case 'global_stop':
+     case 'stop_queues':
+-      return cancelQueueWork(definition.id, false, at);
++      return cancelQueueWork(client, definition.id, false, at);
+     case 'stop_gpu':
+-      return cancelQueueWork(definition.id, true, at);
++      return cancelQueueWork(client, definition.id, true, at);
+     case 'block_apikeys':
+-      return countKeysBlocked();
++      return countKeysBlocked(client);
+     default:
+       return {};
+   }
+@@ -346,12 +378,22 @@ export interface SetEmergencyControlInput {
+ }
+ 
+ /**
+- * Engage or lift one emergency control.
++ * Engage or lift one emergency control on the given client.
++ *
++ * Every write — the intent event, both flag rows, the activity log, the side
++ * effects and the outcome event — goes through `client`, so the caller decides
++ * the unit of work: one control on the shared client, or every control inside a
++ * transaction. The state cache is deliberately NOT reset here: the caller does
++ * that once the change is durable, so no reader can cache a state that has not
++ * committed yet.
+  *
+  * Throws `EmergencyControlError` (400/403) for an unknown control, a non-owner
+  * actor, or a lift without a reason. Nothing is written in those cases.
+  */
+-export async function setEmergencyControl(input: SetEmergencyControlInput): Promise<EmergencyChangeResult> {
++async function applyEmergencyControl(
++  client: EmergencyDbClient,
++  input: SetEmergencyControlInput,
++): Promise<EmergencyChangeResult> {
+   const definition = resolveEmergencyControl(input.control);
+   if (!definition) {
+     throw new EmergencyControlError(400, 'UNKNOWN_CONTROL', `Unknown emergency control "${String(input.control)}".`);
+@@ -374,6 +416,7 @@ export async function setEmergencyControl(input: SetEmergencyControlInput): Prom
+   // not happen. This is the one place in the platform where an audit failure is
+   // not swallowed.
+   await writeAuditEvent({
++    client,
+     actorUserId: input.actor.userId,
+     action: enabled ? 'emergency.activate' : 'emergency.lift',
+     resource: 'emergency-control',
+@@ -389,15 +432,13 @@ export async function setEmergencyControl(input: SetEmergencyControlInput): Prom
+     },
+   });
+ 
+-  await persistFlags(definition, enabled, input.actor, reason, at);
+-  const effects = enabled ? await applyActivationEffects(definition, input.actor, at) : {};
+-
+-  // This process sees the change at once; others within the loader's TTL.
+-  resetGovernanceStateCache();
++  await persistFlags(client, definition, enabled, input.actor, reason, at);
++  const effects = enabled ? await applyActivationEffects(client, definition, input.actor, at) : {};
+ 
+   // Outcome record (counts). Best effort: the control is already engaged and
+   // the intent event is already durable.
+   await writeAuditEvent({
++    client,
+     actorUserId: input.actor.userId,
+     action: 'emergency.effects',
+     resource: 'emergency-control',
+@@ -416,11 +457,40 @@ export async function setEmergencyControl(input: SetEmergencyControlInput): Prom
+   };
+ }
+ 
++/**
++ * Engage or lift one emergency control.
++ *
++ * One transaction, like the bulk path: the intent event, both flag rows, the
++ * activity row and the side effects commit together or not at all. Without it a
++ * failed side effect — a queue sweep that times out, a session revocation whose
++ * floor cannot be read — left the flag engaged and the effect undone, with the
++ * caller told only that the request failed.
++ *
++ * Throws `EmergencyControlError` (400/403) for an unknown control, a non-owner
++ * actor, or a lift without a reason. Nothing is written in those cases.
++ */
++export async function setEmergencyControl(input: SetEmergencyControlInput): Promise<EmergencyChangeResult> {
++  const result = await db.$transaction(
++    (tx) => applyEmergencyControl(tx, input),
++    { maxWait: 10_000, timeout: 30_000 },
++  );
++  // This process sees the change at once; others within the loader's TTL.
++  resetGovernanceStateCache();
++  return result;
++}
++
+ /**
+  * Engage or lift every control ("stop all" / "clear all").
+  *
+  * Activation follows `EMERGENCY_CONTROLS` order (global stop first); lifting
+  * runs in reverse (global stop last).
++ *
++ * All eight changes are one transaction. A sequential loop could fail halfway —
++ * for example after the global stop is written but before sessions are revoked —
++ * and leave the platform in a state the owner never asked for, with the console
++ * showing some controls on and others off. Now either every control and every
++ * side effect commits, or none of them does and the caller's request fails with
++ * the reason.
+  */
+ export async function setAllEmergencyControls(input: {
+   enabled: boolean;
+@@ -441,11 +511,23 @@ export async function setAllEmergencyControls(input: {
+   }
+ 
+   const ordered = enabled ? EMERGENCY_CONTROLS : [...EMERGENCY_CONTROLS].reverse();
+-  const results: EmergencyChangeResult[] = [];
+-  for (const definition of ordered) {
+-    results.push(
+-      await setEmergencyControl({ control: definition.id, enabled, reason, actor: input.actor }),
+-    );
+-  }
++  const results = await db.$transaction(
++    async (tx) => {
++      const applied: EmergencyChangeResult[] = [];
++      for (const definition of ordered) {
++        applied.push(
++          await applyEmergencyControl(tx, { control: definition.id, enabled, reason, actor: input.actor }),
++        );
++      }
++      return applied;
++    },
++    // Eight controls, each with an audit pair, two flag rows, an activity row
++    // and possibly a session or queue sweep: well inside the default 5 s, but
++    // a large session table on a cold connection should not abort a stop.
++    { maxWait: 10_000, timeout: 30_000 },
++  );
++
++  // Only now is the state durable, so only now may readers see it.
++  resetGovernanceStateCache();
+   return results;
+ }
+diff --git a/src/lib/governance/http.ts b/src/lib/governance/http.ts
+index f8dbb77..2852021 100644
+--- a/src/lib/governance/http.ts
++++ b/src/lib/governance/http.ts
+@@ -334,6 +334,33 @@ export async function emergencyMutationResponse(
+   return decision.allowed ? null : emergencyHttpResponse(decision, options.requestId);
+ }
+ 
++/**
++ * Thrown form of the gate, for call sites that cannot return a response:
++ * library functions and service-layer chokepoints (for example `startCall`,
++ * which every voice route reaches). Route wrappers map it back to the canonical
++ * 503 with `emergencyHttpResponse(error.decision)`; nothing that catches a bare
++ * `Error` can mistake it for an ordinary failure, because it carries its own
++ * `status` and `code`.
++ */
++export class EmergencyStopError extends Error {
++  readonly status = 503;
++  readonly code = 'emergency_stop';
++
++  constructor(readonly decision: EmergencyHttpDecision) {
++    super(decision.reason);
++    this.name = 'EmergencyStopError';
++  }
++}
++
++/** Throw `EmergencyStopError` when the emergency controls refuse the action. */
++export async function assertHttpEmergency(
++  method: string,
++  kind: EmergencyHttpKind = 'mutating',
++): Promise<void> {
++  const decision = await evaluateHttpEmergency(method, kind);
++  if (!decision.allowed) throw new EmergencyStopError(decision);
++}
++
+ /** Read an approval id from the `x-approval-id` header, falling back to the body. */
+ export function approvalIdFromRequest(request: Request, body?: unknown): string | null {
+   const header = request.headers.get('x-approval-id');
+diff --git a/src/lib/integrations/connectors/messaging/httpsms.ts b/src/lib/integrations/connectors/messaging/httpsms.ts
+index a412ea0..d4df3d3 100644
+--- a/src/lib/integrations/connectors/messaging/httpsms.ts
++++ b/src/lib/integrations/connectors/messaging/httpsms.ts
+@@ -76,6 +76,21 @@ export async function httpsmsSendSms(
+   input: { to: string; content: string },
+ ): Promise<Awaited<ReturnType<typeof runConnectorOp<SmsSendResult>>>> {
+   return runConnectorOp(httpsmsAdapter, ctx, 'sendSms', async () => {
++    // Emergency controls: an SMS is outbound communication. Loaded lazily so
++    // importing the connector barrel does not pull the governance graph into
++    // callers that never send. Refused inside `runConnectorOp`, so the caller
++    // gets the uniform `{ ok: false, error, httpStatus: 503 }` result.
++    const { assertHttpEmergency } = await import('@/lib/governance/http');
++    try {
++      await assertHttpEmergency('POST', 'outbound');
++    } catch (error) {
++      throw new IntegrationError(
++        'messaging.httpsms',
++        error instanceof Error ? error.message : 'External communication is suspended.',
++        503,
++      );
++    }
++
+     const owner = ctx.credential.extras?.['ownerPhoneNumber'];
+     if (!owner) {
+       throw new IntegrationError('messaging.httpsms', 'credential.extras.ownerPhoneNumber is required');
+diff --git a/src/lib/notifications/operator.ts b/src/lib/notifications/operator.ts
+index c681cf5..073d6c1 100644
+--- a/src/lib/notifications/operator.ts
++++ b/src/lib/notifications/operator.ts
+@@ -19,6 +19,7 @@
+  */
+ 
+ import { db } from '@/lib/db';
++import { evaluateHttpEmergency } from '@/lib/governance/http';
+ import { isUsableTenantId } from '@/lib/tenancy/policy';
+ 
+ export type OperatorNotificationType =
+@@ -161,6 +162,21 @@ async function deliver(
+   const url = process.env.OPERATOR_WEBHOOK_URL;
+   if (!url) return 'skipped';
+ 
++  // Emergency controls: the push is an outbound HTTP request, so it is
++  // suppressed while communication is stopped (and during a global stop,
++  // read-only mode or an unreadable state). The in-app notification — the
++  // record an operator reads in the dashboard — is already written. The
++  // suppression is recorded as a delivery error so it is visible and so
++  // `retryFailedDeliveries` can push it once the control is lifted.
++  const emergency = await evaluateHttpEmergency('POST', 'outbound');
++  if (!emergency.allowed) {
++    await db.notification.update({
++      where: { id: notificationId },
++      data: { metadata: JSON.stringify({ ...metadata, delivery: { attempts: 0, lastError: emergency.reason } }) },
++    }).catch(() => undefined);
++    return 'skipped';
++  }
++
+   try {
+     const response = await fetch(url, {
+       method: 'POST',
+diff --git a/src/lib/v1.ts b/src/lib/v1.ts
+index f32d29f..5dad71d 100644
+--- a/src/lib/v1.ts
++++ b/src/lib/v1.ts
+@@ -10,6 +10,7 @@ import type { NextRequest } from 'next/server';
+ import { authenticateV1, hasScope, type V1Identity } from '@/lib/v1-auth';
+ import { db } from '@/lib/db';
+ import { checkEndpointLimit } from '@/lib/security/rate-limiter';
++import { EmergencyStopError } from '@/lib/governance/http';
+ 
+ export interface V1Context {
+   identity: V1Identity;
+@@ -92,6 +93,18 @@ export function v1Handler<T>(
+           { status: error.status },
+         );
+       }
++      // A service-layer chokepoint (for example `startCall`) refused because an
++      // emergency control is engaged. Same 503 contract as the HTTP gate, in the
++      // v1 error shape.
++      if (error instanceof EmergencyStopError) {
++        return NextResponse.json(
++          {
++            success: false,
++            error: { code: error.code, message: error.message, details: { control: error.decision.control } },
++          },
++          { status: error.status, headers: { 'retry-after': '60' } },
++        );
++      }
+       console.error('[api/v1]', error);
+       return NextResponse.json(
+         { success: false, error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } },
+diff --git a/src/lib/voice/api-helpers.ts b/src/lib/voice/api-helpers.ts
+index 9207e41..d0efe6d 100644
+--- a/src/lib/voice/api-helpers.ts
++++ b/src/lib/voice/api-helpers.ts
+@@ -9,7 +9,8 @@
+  */
+ 
+ import { NextResponse } from 'next/server'
+-import { requireCompanyAuth, type AuthenticatedUser } from '@/lib/api-auth'
++import { requireCompanyAuth, apiAuthErrorResponse, type AuthenticatedUser } from '@/lib/api-auth'
++import { EmergencyStopError, emergencyHttpResponse } from '@/lib/governance/http'
+ 
+ export type CompanyAuth = AuthenticatedUser & { companyId: string }
+ 
+@@ -34,13 +35,27 @@ export async function withCompany<T>(handler: Handler<T>): Promise<NextResponse
+     let auth: CompanyAuth
+     try {
+       auth = await requireCompanyAuth()
+-    } catch {
+-      return jsonError('Unauthorized — company session required', 401)
++    } catch (err) {
++      // The guard's own status decides the answer: 401 when there is no usable
++      // credential, 403 when the session is real but no company can be resolved
++      // for it. Anything else is a genuine server error and must not be
++      // reported as "log in again".
++      const failure = apiAuthErrorResponse(err)
++      if (failure) {
++        return failure.status === 401
++          ? jsonError('Unauthorized — company session required', 401)
++          : jsonError('Forbidden — no company is linked to this session', 403)
++      }
++      throw err
+     }
+     const result = await handler(auth)
+     if (result instanceof RawResponse) return result.response
+     return NextResponse.json(result as Record<string, unknown>)
+   } catch (err) {
++    // A handler reached a service-layer emergency gate (for example `startCall`).
++    if (err instanceof EmergencyStopError) return emergencyHttpResponse(err.decision)
++    const failure = apiAuthErrorResponse(err)
++    if (failure) return jsonError(failure.error, failure.status)
+     const message = err instanceof Error ? err.message : 'Internal error'
+     if (/Unauthorized/i.test(message)) return jsonError(message, 401)
+     if (/not found for this tenant/i.test(message)) return jsonError(message, 404)
+diff --git a/src/lib/voice/call-service.ts b/src/lib/voice/call-service.ts
+index fbc58de..f02fc5e 100644
+--- a/src/lib/voice/call-service.ts
++++ b/src/lib/voice/call-service.ts
+@@ -12,6 +12,7 @@
+  */
+ 
+ import { db } from '@/lib/db'
++import { assertHttpEmergency } from '@/lib/governance/http'
+ import {
+   computeDurationSeconds,
+   dispositionForState,
+@@ -68,6 +69,13 @@ async function logEvent(
+ 
+ /** Create a call session and hand it to the telephony adapter. */
+ export async function startCall(input: StartCallInput): Promise<StartedCall> {
++  // Emergency controls: placing a call is outbound communication, and every
++  // path that can place one — manual dial, the v1 dial and inbound surfaces,
++  // inbound routing, callbacks and campaign dials — reaches this chokepoint.
++  // The check happens before the session row is created, so a stop leaves
++  // nothing behind to reconcile. Throws `EmergencyStopError` (503).
++  await assertHttpEmergency('POST', 'outbound')
++
+   const adapter = resolveTelephonyAdapter(input.provider)
+   const simulated = adapter.info.simulated
+ 
+diff --git a/src/lib/webhooks/dispatcher.ts b/src/lib/webhooks/dispatcher.ts
+index 6b3192e..1143501 100644
+--- a/src/lib/webhooks/dispatcher.ts
++++ b/src/lib/webhooks/dispatcher.ts
+@@ -6,6 +6,7 @@
+ import { sleep as delay } from '@/lib/sleep';
+ import { createHmac, randomUUID } from 'node:crypto';
+ import { db } from '@/lib/db';
++import { evaluateHttpEmergency } from '@/lib/governance/http';
+ import { checkSsrf, checkRedirectSsrf, fetchWithPinnedDns } from '@/lib/security/ssrf';
+ import { sanitizePublic } from '@/lib/api/public-response';
+ 
+@@ -49,6 +50,15 @@ export async function dispatchToWebhook(
+   if (config.companyId !== event.companyId) {
+     return { delivered: false, eventId, attempts: 0, lastError: 'tenant mismatch' };
+   }
++  // Emergency controls: a tenant webhook is outbound communication. While
++  // communication is stopped — or a global stop, read-only mode or an
++  // unreadable emergency state applies — nothing is dialled, and the refusal
++  // is recorded as a failed delivery so it is observable rather than silent.
++  const emergency = await evaluateHttpEmergency('POST', 'outbound');
++  if (!emergency.allowed) {
++    await logDelivery(webhookId, event, eventId, config.url, 'failed', 0, emergency.reason);
++    return { delivered: false, eventId, attempts: 0, lastError: emergency.reason };
++  }
+   let subscribedEvents: string[] = [];
+   try {
+     const parsed: unknown = JSON.parse(config.events || '[]');
+diff --git a/src/proxy.ts b/src/proxy.ts
+index 60b8d9d..160d4e1 100755
+--- a/src/proxy.ts
++++ b/src/proxy.ts
+@@ -53,6 +53,54 @@ export function isPublicApiRoute(pathname: string, method: string): boolean {
+   return matchesPublicApiRoute(PUBLIC_API_ROUTES, pathname, method);
+ }
+ 
++// ─── Emergency controls: paths that stay reachable during a stop ─────────────
++// A global stop, read-only mode or an unreadable control state freezes every
++// state-changing `/api/**` request in the proxy (see the gate at the end of
++// `proxy`). The freeze must not be able to lock the owner out of the controls
++// themselves, so the emergency console and the authentication/session lifecycle
++// needed to reach it are exempt. Each entry is exact — no prefix matching — so
++// a neighbouring route can never inherit an exemption by accident.
++const EMERGENCY_EXEMPT_API_PATHS: ReadonlySet<string> = new Set([
++  // The control plane: engaging and lifting the controls.
++  '/api/emergency',
++  '/api/emergency/action',
++  // Establishing a session so the owner can reach the control plane.
++  '/api/auth/login',
++  '/api/auth/sso',
++  '/api/auth/mfa/verify',
++  '/api/auth/mfa/resend',
++  // Ending or revoking sessions, and rotating a credential, during an incident.
++  '/api/auth/logout',
++  '/api/auth/sessions',
++  '/api/auth/password-change',
++  // The security audit sink for refused cross-surface calls must keep recording.
++  '/api/access-denied',
++  // Manual maintenance trigger. `runJob` applies its own per-job policy: only
++  // the maintenance allowlist runs while a stop is engaged, everything else is
++  // refused and audited there.
++  '/api/cron',
++]);
++
++// The OAuth start/callback pair is one dynamic segment (`/api/auth/oauth/google`).
++// The static sibling `/api/auth/oauth/providers` manages provider configuration
++// and is deliberately NOT exempt — it is a state-changing admin route, and Next
++// resolves it before the dynamic segment, so it must be excluded by name rather
++// than by shape.
++const EMERGENCY_EXEMPT_API_PATTERNS: readonly RegExp[] = [
++  /^\/api\/auth\/oauth\/(?!providers$)[^/]+$/,
++];
++
++/**
++ * True when a path must not be frozen by the emergency controls.
++ *
++ * Only the method matters for the gate (reads are always allowed), so the
++ * predicate takes the path alone.
++ */
++export function isEmergencyExemptApiRoute(pathname: string): boolean {
++  if (EMERGENCY_EXEMPT_API_PATHS.has(pathname)) return true;
++  return EMERGENCY_EXEMPT_API_PATTERNS.some((pattern) => pattern.test(pathname));
++}
++
+ // ─── CSRF Protection ─────────────────────────────────────────────────────────
+ 
+ function generateCsrfToken(): string {
+@@ -535,6 +583,56 @@ export async function proxy(request: NextRequest) {
+     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+   }
+ 
++  // ── Emergency controls: freeze state-changing API requests ────────────────
++  // Every mutating `/api/**` request reaches this point, whatever authentication
++  // its route uses (`api-auth.require*`, `legacyTenant`, `voice.withCompany`,
++  // `v1Handler`, a machine token, a webhook signature, or none at all), so one
++  // gate covers all of them instead of five hundred route edits. Reads are
++  // always allowed: an incident response needs to see the system.
++  //
++  // Only the platform-wide controls are enforced here — global stop, read-only
++  // and an unreadable control state. The external-communication stop is
++  // route-aware (only an outbound path may be refused for it) and stays in the
++  // route and service gates that know what they are about to send.
++  //
++  // The gate runs after credential verification, audience separation and rate
++  // limiting, so an unauthenticated caller still gets 401 and a flood is still
++  // throttled. It fails closed: a gate that cannot answer refuses.
++  if (isApi && isMutatingMethod && !isEmergencyExemptApiRoute(pathname)) {
++    try {
++      // Imported on demand: a read-only request must not pay for the governance
++      // module graph (or for Prisma), and a failure to load it is a refusal.
++      const { evaluateHttpEmergency, emergencyHttpResponse } = await import('@/lib/governance/http');
++      const decision = await evaluateHttpEmergency(method, 'mutating');
++      if (!decision.allowed) {
++        const blocked = emergencyHttpResponse(decision);
++        blocked.headers.set('Cache-Control', 'private, no-store');
++        blocked.headers.set('X-Content-Type-Options', 'nosniff');
++        return blocked;
++      }
++    } catch (error) {
++      console.error('[proxy] emergency gate could not be evaluated; refusing the request', error);
++      return NextResponse.json(
++        {
++          error: {
++            code: 'emergency_stop',
++            message: 'Emergency controls could not be evaluated; state-changing requests are refused until they can be.',
++            details: { control: 'state_unavailable' },
++          },
++          success: false,
++        },
++        {
++          status: 503,
++          headers: {
++            'retry-after': '60',
++            'cache-control': 'private, no-store',
++            'x-content-type-options': 'nosniff',
++          },
++        },
++      );
++    }
++  }
++
+   return response;
+ }
+ 

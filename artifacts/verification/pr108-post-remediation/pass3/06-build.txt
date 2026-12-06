@@ -1,0 +1,2312 @@
+# npm run build, 2026-12-05T06:11:21Z
+
+> alolabs-agentos@1.0.0 build
+> npm run typecheck && next build --experimental-build-mode compile && next build --experimental-build-mode generate && node scripts/package-standalone.mjs && npm run build:services && node scripts/verify-standalone.mjs
+
+
+> alolabs-agentos@1.0.0 typecheck
+> next typegen && node scripts/typecheck/run.mjs
+
+Generating route types...
+✓ Types generated successfully
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 33ms
+Attention: Next.js now collects completely anonymous telemetry regarding usage.
+This information is used to shape Next.js' roadmap and prioritize features.
+You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+https://nextjs.org/telemetry
+
+- Experiments (use with caution):
+  ⨯ turbopackFileSystemCacheForDev
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 44s
+  Collecting page data using 1 worker ...
+Turbopack build encountered 1 warning:
+./src/app/api/ecosystem/[slug]/route.ts:40:41
+Warning: Dynamic filesystem access causes tracing of the whole project
+  38 |   const evidence = entry.evidence.map((item) => ({
+  39 |     ...item,
+> 40 |     verified: treeReadable ? existsSync(join(process.cwd(), item.path)) : null,
+     |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  41 |   }));
+  42 |
+  43 |   return NextResponse.json(
+
+Static analysis determined that this filesystem access causes the whole project to be traced and included in the output.
+This is usually unintentional and leads to all source files (including the public folder) to be deployed as part of the server code.
+This can slow down deployments or lead to failures when size limits are exceeded.
+To resolve this, you can
+- make sure the path is statically scoped to some subfolder, for example path.join(process.cwd(), 'data', bar), or
+- only use them in development, or
+- opt out by adding an ignore comment to the highlighted call: path.join(/*turbopackIgnore: true*/ ...), or
+- remove them.
+
+Import trace:
+  App Route:
+    ./src/app/api/ecosystem/[slug]/route.ts
+    ./src/app/api/ecosystem/[slug]/route.ts
+
+
+  Finalizing page optimization ...
+  Build ran with "compile" mode, to finalize the build run either "generate" or "generate-env" mode as well
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /api
+├ ƒ /api/access-denied
+├ ƒ /api/admin/providers/quota
+├ ƒ /api/agent-capabilities
+├ ƒ /api/agent-company-access
+├ ƒ /api/agent-factory/build
+├ ƒ /api/agent-intelligence/agent-detail
+├ ƒ /api/agent-intelligence/agents
+├ ƒ /api/agent-intelligence/chat
+├ ƒ /api/agent-intelligence/departments
+├ ƒ /api/agent-learning/dashboard
+├ ƒ /api/agent-learning/evolution
+├ ƒ /api/agent-learning/knowledge
+├ ƒ /api/agent-learning/protective-mode
+├ ƒ /api/agent-learning/trigger-learning
+├ ƒ /api/agent-memory
+├ ƒ /api/agent-performance
+├ ƒ /api/agent-permissions
+├ ƒ /api/agent-runs/[taskId]
+├ ƒ /api/agent-runtime/execute
+├ ƒ /api/agent-runtime/health
+├ ƒ /api/agent-runtime/status
+├ ƒ /api/agent-stability/health
+├ ƒ /api/agent-status-history
+├ ƒ /api/agent-usage-summaries
+├ ƒ /api/agent-versions
+├ ƒ /api/agents
+├ ƒ /api/agents/[id]
+├ ƒ /api/agents/registry
+├ ƒ /api/ai-security/events
+├ ƒ /api/ai-security/rules
+├ ƒ /api/ai-security/stats
+├ ƒ /api/ai-workforce/alerts
+├ ƒ /api/ai-workforce/catalog
+├ ƒ /api/ai-workforce/communications
+├ ƒ /api/ai-workforce/execute
+├ ƒ /api/ai-workforce/executions/[id]
+├ ƒ /api/ai-workforce/instances
+├ ƒ /api/ai-workforce/instances/[id]/health
+├ ƒ /api/ai-workforce/metrics
+├ ƒ /api/ai-workforce/optimizations
+├ ƒ /api/ai-workforce/oversight
+├ ƒ /api/ai-workforce/recovery
+├ ƒ /api/ai/batch
+├ ƒ /api/ai/chat
+├ ƒ /api/ai/embeddings
+├ ƒ /api/ai/models
+├ ƒ /api/ai/parallel
+├ ƒ /api/ai/providers
+├ ƒ /api/ai/route
+├ ƒ /api/ai/stream
+├ ƒ /api/alerts
+├ ƒ /api/analytics
+├ ƒ /api/api-keys
+├ ƒ /api/api-keys/[id]
+├ ƒ /api/api-management
+├ ƒ /api/approval-engine
+├ ƒ /api/approvals
+├ ƒ /api/artifacts
+├ ƒ /api/artifacts/[id]
+├ ƒ /api/artifacts/[id]/download
+├ ƒ /api/audit-logs
+├ ƒ /api/auth/login
+├ ƒ /api/auth/logout
+├ ƒ /api/auth/me
+├ ƒ /api/auth/mfa/disable
+├ ƒ /api/auth/mfa/resend
+├ ƒ /api/auth/mfa/setup
+├ ƒ /api/auth/mfa/verify
+├ ƒ /api/auth/oauth/[provider]
+├ ƒ /api/auth/oauth/providers
+├ ƒ /api/auth/password-change
+├ ƒ /api/auth/password-reset
+├ ƒ /api/auth/register
+├ ƒ /api/auth/sessions
+├ ƒ /api/auth/sessions/cleanup
+├ ƒ /api/auth/sso
+├ ƒ /api/automation-suggestions
+├ ƒ /api/automation/execute
+├ ƒ /api/automation/logs
+├ ƒ /api/automation/triggers
+├ ƒ /api/automation/triggers/[id]
+├ ƒ /api/automation/triggers/[id]/toggle
+├ ƒ /api/avatar-voice/avatars
+├ ƒ /api/avatar-voice/generate-avatar
+├ ƒ /api/avatar-voice/generate-voice
+├ ƒ /api/backups
+├ ƒ /api/backups/create
+├ ƒ /api/backups/restore
+├ ƒ /api/billing/invoices
+├ ƒ /api/billing/payments
+├ ƒ /api/billing/plans
+├ ƒ /api/billing/subscriptions
+├ ƒ /api/billing/subscriptions/[id]
+├ ƒ /api/brands
+├ ƒ /api/capability/request
+├ ƒ /api/capability/requests
+├ ƒ /api/chat
+├ ƒ /api/command-agent/catalog
+├ ƒ /api/command-agent/chat
+├ ƒ /api/command-agent/runs/[id]
+├ ƒ /api/command-agent/stream
+├ ƒ /api/commands
+├ ƒ /api/companies
+├ ƒ /api/companies/[id]
+├ ƒ /api/company-access
+├ ƒ /api/company-memory
+├ ƒ /api/company-usage-summaries
+├ ƒ /api/company/agents/allowed
+├ ƒ /api/company/command
+├ ƒ /api/company/integrations
+├ ƒ /api/company/invitations/accept
+├ ƒ /api/company/knowledge
+├ ƒ /api/company/members
+├ ƒ /api/company/settings
+├ ƒ /api/company/skills/allowed
+├ ƒ /api/company/tasks
+├ ƒ /api/company/usage
+├ ƒ /api/company/workflows/allowed
+├ ƒ /api/cost-estimate
+├ ƒ /api/cost-estimates/[id]
+├ ƒ /api/crm-connections
+├ ƒ /api/crm/activities
+├ ƒ /api/crm/contacts
+├ ƒ /api/crm/contacts/[id]
+├ ƒ /api/crm/deals
+├ ƒ /api/crm/deals/[id]
+├ ƒ /api/crm/lead-score
+├ ƒ /api/crm/notes
+├ ƒ /api/crm/pipelines
+├ ƒ /api/cron
+├ ƒ /api/dashboard/cost
+├ ƒ /api/dashboard/security
+├ ƒ /api/dashboard/stats
+├ ƒ /api/dashboard/super-admin
+├ ƒ /api/dashboard/usage
+├ ƒ /api/db/backup
+├ ƒ /api/db/migrate
+├ ƒ /api/db/restore
+├ ƒ /api/department-memory
+├ ƒ /api/departments
+├ ƒ /api/departments/[id]
+├ ƒ /api/deploy
+├ ƒ /api/disaster-recovery
+├ ƒ /api/documents
+├ ƒ /api/ecosystem
+├ ƒ /api/ecosystem/[slug]
+├ ƒ /api/education-hub
+├ ƒ /api/email/accounts
+├ ƒ /api/email/inbox
+├ ƒ /api/email/reply
+├ ƒ /api/email/send
+├ ƒ /api/email/sync
+├ ƒ /api/email/templates
+├ ƒ /api/email/track/open/[token]
+├ ƒ /api/emergency
+├ ƒ /api/emergency/action
+├ ƒ /api/enterprise/activity
+├ ƒ /api/enterprise/agent-chat
+├ ƒ /api/enterprise/agent-factory/[id]
+├ ƒ /api/enterprise/agent-factory/create
+├ ƒ /api/enterprise/agents
+├ ƒ /api/enterprise/agents/[agentId]/detail
+├ ƒ /api/enterprise/agents/adaptive
+├ ƒ /api/enterprise/agents/run
+├ ƒ /api/enterprise/collaborations
+├ ƒ /api/enterprise/constitution
+├ ƒ /api/enterprise/conversations
+├ ƒ /api/enterprise/data-lake
+├ ƒ /api/enterprise/dcc
+├ ƒ /api/enterprise/department-ai
+├ ƒ /api/enterprise/departments
+├ ƒ /api/enterprise/engines
+├ ƒ /api/enterprise/events
+├ ƒ /api/enterprise/integrations
+├ ƒ /api/enterprise/knowledge
+├ ƒ /api/enterprise/mobile-apps
+├ ƒ /api/enterprise/orchestrator
+├ ƒ /api/enterprise/orchestrator/run
+├ ƒ /api/enterprise/orchestrator/status
+├ ƒ /api/enterprise/overview
+├ ƒ /api/enterprise/prompts
+├ ƒ /api/enterprise/rbac
+├ ƒ /api/enterprise/roadmap
+├ ƒ /api/enterprise/rules
+├ ƒ /api/enterprise/skills
+├ ƒ /api/enterprise/sops
+├ ƒ /api/enterprise/stats
+├ ƒ /api/enterprise/workflows
+├ ƒ /api/enterprise/workforce-evolution
+├ ƒ /api/evaluations
+├ ƒ /api/feature-flags
+├ ƒ /api/feedback
+├ ƒ /api/free-resources
+├ ƒ /api/funnels
+├ ƒ /api/gateway/sign
+├ ƒ /api/gateway/verify
+├ ƒ /api/governance/approvals
+├ ƒ /api/governance/evaluate
+├ ƒ /api/governance/policies
+├ ƒ /api/governance/status
+├ ƒ /api/gpu-monitor
+├ ƒ /api/health
+├ ƒ /api/health/deep
+├ ƒ /api/health/live
+├ ƒ /api/health/ping
+├ ƒ /api/health/ready
+├ ƒ /api/image-studio/generate
+├ ƒ /api/incidents
+├ ƒ /api/incidents/[id]
+├ ƒ /api/infra/connect
+├ ƒ /api/infra/minio/objects
+├ ƒ /api/infra/ping
+├ ƒ /api/infra/postgres/query
+├ ƒ /api/infra/redis/keys
+├ ƒ /api/infra/status
+├ ƒ /api/integrations
+├ ƒ /api/integrations/catalog
+├ ƒ /api/internal/client-executions/[id]
+├ ƒ /api/internal/client-invoices
+├ ƒ /api/internal/client-invoices/[id]/payments
+├ ƒ /api/internal/client-projects
+├ ƒ /api/internal/client-projects/[id]
+├ ƒ /api/internal/client-projects/[id]/deliverables
+├ ƒ /api/internal/client-projects/[id]/executions
+├ ƒ /api/internal/client-projects/[id]/messages
+├ ƒ /api/internal/client-projects/[id]/milestones
+├ ƒ /api/internal/client-projects/[id]/quotations
+├ ƒ /api/internal/client-tickets
+├ ƒ /api/internal/client-tickets/[id]
+├ ƒ /api/internal/clients
+├ ƒ /api/internal/clients/[companyId]
+├ ƒ /api/internal/industry-templates
+├ ƒ /api/internal/industry-templates/[id]
+├ ƒ /api/internal/security/access-violations
+├ ƒ /api/internal/service-offerings
+├ ƒ /api/interview-hub
+├ ƒ /api/jobs
+├ ƒ /api/jobs/[id]
+├ ƒ /api/jobs/stats
+├ ƒ /api/llm/models
+├ ƒ /api/llm/route
+├ ƒ /api/llm/stream
+├ ƒ /api/logs
+├ ƒ /api/marketing-kit
+├ ƒ /api/marketing-kit/[slug]
+├ ƒ /api/marketplace
+├ ƒ /api/marketplace/[id]
+├ ƒ /api/marketplace/[id]/install
+├ ƒ /api/marketplace/[id]/reviews
+├ ƒ /api/marketplace/installs
+├ ƒ /api/marketplace/templates
+├ ƒ /api/mcp-servers
+├ ƒ /api/mcp-servers/call
+├ ƒ /api/mcp-servers/test
+├ ƒ /api/media
+├ ƒ /api/media/ai-tag
+├ ƒ /api/media/folders
+├ ƒ /api/media/generate
+├ ƒ /api/media/jobs/[id]
+├ ƒ /api/media/upload
+├ ƒ /api/meetings
+├ ƒ /api/memory
+├ ƒ /api/memory/[id]
+├ ƒ /api/metrics
+├ ƒ /api/metrics/client
+├ ƒ /api/metrics/collect
+├ ƒ /api/metrics/prometheus
+├ ƒ /api/model-assignments
+├ ƒ /api/model-health
+├ ƒ /api/model-hub
+├ ƒ /api/models
+├ ƒ /api/music-studio/generate
+├ ƒ /api/music-studio/tracks
+├ ƒ /api/notifications
+├ ƒ /api/notifications/read
+├ ƒ /api/observability/dashboard
+├ ƒ /api/open-source-models
+├ ƒ /api/ops/backups/health
+├ ƒ /api/ops/backups/ingest
+├ ƒ /api/ops/environments/claim
+├ ƒ /api/ops/environments/result
+├ ƒ /api/outputs
+├ ƒ /api/outputs/[taskId]
+├ ƒ /api/payment-guard
+├ ƒ /api/payment-guard/report
+├ ƒ /api/portal/account
+├ ƒ /api/portal/billing
+├ ƒ /api/portal/dashboard
+├ ƒ /api/portal/deliverables
+├ ƒ /api/portal/deliverables/[id]/approve
+├ ƒ /api/portal/deliverables/[id]/download
+├ ƒ /api/portal/deliverables/[id]/revision
+├ ƒ /api/portal/documents/[id]/download
+├ ƒ /api/portal/industry/recommendations
+├ ƒ /api/portal/industry/recommendations/[id]
+├ ƒ /api/portal/industry/templates
+├ ƒ /api/portal/invoices/[id]
+├ ƒ /api/portal/notifications
+├ ƒ /api/portal/projects
+├ ƒ /api/portal/projects/[id]
+├ ƒ /api/portal/projects/[id]/documents
+├ ƒ /api/portal/projects/[id]/messages
+├ ƒ /api/portal/projects/[id]/withdraw
+├ ƒ /api/portal/quotations/[id]/respond
+├ ƒ /api/portal/services
+├ ƒ /api/portal/services/[slug]
+├ ƒ /api/portal/tickets
+├ ƒ /api/portal/tickets/[id]
+├ ƒ /api/productivity
+├ ƒ /api/productivity/report
+├ ƒ /api/projects
+├ ƒ /api/projects/[id]
+├ ƒ /api/projects/[id]/runs
+├ ƒ /api/prompts
+├ ƒ /api/prompts/[id]
+├ ƒ /api/protection
+├ ƒ /api/protection/evaluate
+├ ƒ /api/protection/logs
+├ ƒ /api/protection/report
+├ ƒ /api/public/contact
+├ ƒ /api/public/site-content
+├ ƒ /api/quality
+├ ƒ /api/queues
+├ ƒ /api/queues/[id]/items
+├ ƒ /api/queues/[id]/items/[itemId]
+├ ƒ /api/queues/[id]/process
+├ ƒ /api/queues/dead-letter
+├ ƒ /api/rag/chunks/[id]
+├ ƒ /api/rag/collections
+├ ƒ /api/rag/documents
+├ ƒ /api/rag/documents/[id]
+├ ƒ /api/rag/engine-stats
+├ ƒ /api/rag/feedback
+├ ƒ /api/rag/ingest
+├ ƒ /api/rag/logs
+├ ƒ /api/rag/query
+├ ƒ /api/rag/search
+├ ƒ /api/research-hub
+├ ƒ /api/research/analyze
+├ ƒ /api/research/reports/[id]
+├ ƒ /api/roles
+├ ƒ /api/runs
+├ ƒ /api/runs/[id]
+├ ƒ /api/runs/[id]/events
+├ ƒ /api/security-events
+├ ƒ /api/security/secrets
+├ ƒ /api/security/session
+├ ƒ /api/self-improvement
+├ ƒ /api/self-improvement/report
+├ ƒ /api/seo
+├ ƒ /api/seo/challenges
+├ ƒ /api/settings
+├ ƒ /api/sister-companies
+├ ƒ /api/skill-factory/build
+├ ƒ /api/skill-permissions
+├ ƒ /api/skill-runs/[taskId]
+├ ƒ /api/skill-validation-logs
+├ ƒ /api/skill-versions
+├ ƒ /api/skills
+├ ƒ /api/skills/[id]
+├ ƒ /api/skills/registry
+├ ƒ /api/sms
+├ ƒ /api/sms/campaigns
+├ ƒ /api/social/accounts
+├ ƒ /api/social/analytics
+├ ƒ /api/social/oauth/[provider]
+├ ƒ /api/social/publish
+├ ƒ /api/social/webhooks/[platform]
+├ ƒ /api/sop-updates
+├ ƒ /api/stats
+├ ƒ /api/storage/files
+├ ƒ /api/storage/files/[id]
+├ ƒ /api/super-admin
+├ ƒ /api/super-admin/ai/command-router
+├ ƒ /api/super-admin/ai/company-config
+├ ƒ /api/super-admin/ai/free-only
+├ ƒ /api/super-admin/ai/model-center
+├ ƒ /api/super-admin/ai/model-permissions
+├ ƒ /api/super-admin/ai/provider-quotas
+├ ƒ /api/super-admin/ai/provider-verifications
+├ ƒ /api/super-admin/ai/providers
+├ ƒ /api/super-admin/ai/providers/[id]
+├ ƒ /api/super-admin/ai/providers/[id]/test
+├ ƒ /api/super-admin/ai/routing-policies
+├ ƒ /api/super-admin/ai/usage
+├ ƒ /api/super-admin/backups
+├ ƒ /api/super-admin/browser/verify
+├ ƒ /api/super-admin/coding-agents
+├ ƒ /api/super-admin/command
+├ ƒ /api/super-admin/ecosystem/vault
+├ ƒ /api/super-admin/environments
+├ ƒ /api/super-admin/environments/[id]/apply
+├ ƒ /api/super-admin/environments/[id]/variables
+├ ƒ /api/super-admin/environments/[id]/versions
+├ ƒ /api/super-admin/link-coverage
+├ ƒ /api/super-admin/orchestrate
+├ ƒ /api/super-admin/repository/assess
+├ ƒ /api/super-admin/services
+├ ƒ /api/super-admin/services/[id]
+├ ƒ /api/super-admin/site-doctor
+├ ƒ /api/super-admin/technology-studio/agents
+├ ƒ /api/super-admin/technology-studio/approvals/[id]/review
+├ ƒ /api/super-admin/technology-studio/candidates/[id]/gates
+├ ƒ /api/super-admin/technology-studio/candidates/[id]/staging
+├ ƒ /api/super-admin/technology-studio/projects
+├ ƒ /api/super-admin/technology-studio/projects/[id]
+├ ƒ /api/super-admin/technology-studio/projects/[id]/approvals
+├ ƒ /api/super-admin/technology-studio/projects/[id]/assignments
+├ ƒ /api/super-admin/technology-studio/projects/[id]/assignments/[assignmentId]
+├ ƒ /api/super-admin/technology-studio/projects/[id]/candidates
+├ ƒ /api/super-admin/technology-studio/projects/[id]/conversations
+├ ƒ /api/super-admin/technology-studio/projects/[id]/conversations/[conversationId]/messages
+├ ƒ /api/super-admin/technology-studio/projects/[id]/events
+├ ƒ /api/super-admin/technology-studio/projects/[id]/reference-analysis
+├ ƒ /api/super-admin/technology-studio/projects/[id]/runs
+├ ƒ /api/super-admin/technology-studio/projects/[id]/tasks
+├ ƒ /api/super-admin/technology-studio/projects/[id]/tasks/[taskId]
+├ ƒ /api/super-admin/technology-studio/projects/[id]/workspaces
+├ ƒ /api/super-chat
+├ ƒ /api/sync
+├ ƒ /api/system-health
+├ ƒ /api/task-errors
+├ ƒ /api/task-steps/[taskId]
+├ ƒ /api/tasks
+├ ƒ /api/tasks/[id]
+├ ƒ /api/tenant-admin/config
+├ ƒ /api/tenant-admin/quotas
+├ ƒ /api/tenant-admin/users
+├ ƒ /api/tenant-gateway
+├ ƒ /api/tenant-gateway/distribution
+├ ƒ /api/tenant-gateway/logs
+├ ƒ /api/tickets
+├ ƒ /api/tickets/[id]
+├ ƒ /api/token-budget
+├ ƒ /api/token-usage
+├ ƒ /api/tool-approvals
+├ ƒ /api/tool-runs
+├ ƒ /api/tools
+├ ƒ /api/training
+├ ƒ /api/training/evaluations
+├ ƒ /api/training/sources
+├ ƒ /api/universities
+├ ƒ /api/universities/[id]
+├ ƒ /api/universities/accommodation
+├ ƒ /api/universities/courses
+├ ƒ /api/universities/scholarships
+├ ƒ /api/universities/stats
+├ ƒ /api/uploads
+├ ƒ /api/uploads/[id]
+├ ƒ /api/usage
+├ ƒ /api/usage/agents
+├ ƒ /api/usage/check
+├ ƒ /api/usage/workflows
+├ ƒ /api/users
+├ ƒ /api/users/[id]
+├ ƒ /api/users/invite
+├ ƒ /api/v1/agents
+├ ƒ /api/v1/agents/autonomy/[id]
+├ ƒ /api/v1/agents/execute
+├ ƒ /api/v1/ai/capabilities
+├ ƒ /api/v1/ai/health
+├ ƒ /api/v1/ai/tasks
+├ ƒ /api/v1/ai/tasks/[id]
+├ ƒ /api/v1/ai/usage
+├ ƒ /api/v1/analytics
+├ ƒ /api/v1/approvals
+├ ƒ /api/v1/approvals/[id]
+├ ƒ /api/v1/artifacts
+├ ƒ /api/v1/artifacts/[id]
+├ ƒ /api/v1/command
+├ ƒ /api/v1/crm/connections/verify
+├ ƒ /api/v1/crm/followup-drafts
+├ ƒ /api/v1/crm/preflight
+├ ƒ /api/v1/events
+├ ƒ /api/v1/gateway/anthropic/v1/messages
+├ ƒ /api/v1/gateway/gemini/v1beta/models/[model]/generateContent
+├ ƒ /api/v1/gateway/openai/v1/chat/completions
+├ ƒ /api/v1/gateway/openai/v1/responses
+├ ƒ /api/v1/health
+├ ƒ /api/v1/knowledge
+├ ƒ /api/v1/memory
+├ ƒ /api/v1/models
+├ ƒ /api/v1/models/inference
+├ ƒ /api/v1/platform/admin/fallbacks
+├ ƒ /api/v1/platform/admin/hardware
+├ ƒ /api/v1/platform/admin/licences
+├ ƒ /api/v1/platform/admin/overview
+├ ƒ /api/v1/platform/admin/providers/[configId]
+├ ƒ /api/v1/platform/admin/routing
+├ ƒ /api/v1/platform/chat
+├ ƒ /api/v1/platform/conversations
+├ ƒ /api/v1/platform/conversations/[conversationId]
+├ ƒ /api/v1/platform/embeddings
+├ ƒ /api/v1/platform/health
+├ ƒ /api/v1/platform/keys
+├ ƒ /api/v1/platform/keys/[keyId]
+├ ƒ /api/v1/platform/me
+├ ƒ /api/v1/platform/models
+├ ƒ /api/v1/platform/projects
+├ ƒ /api/v1/platform/usage
+├ ƒ /api/v1/platform/workspaces
+├ ƒ /api/v1/platform/workspaces/ensure
+├ ƒ /api/v1/projects
+├ ƒ /api/v1/projects/[id]
+├ ƒ /api/v1/projects/[id]/discover
+├ ƒ /api/v1/providers
+├ ƒ /api/v1/providers/[id]
+├ ƒ /api/v1/providers/[id]/test
+├ ƒ /api/v1/providers/decisions
+├ ƒ /api/v1/runs
+├ ƒ /api/v1/runs/[id]
+├ ƒ /api/v1/skills
+├ ƒ /api/v1/tasks
+├ ƒ /api/v1/tasks/[id]
+├ ƒ /api/v1/tools
+├ ƒ /api/v1/voice/agents
+├ ƒ /api/v1/voice/agents/[id]/versions
+├ ƒ /api/v1/voice/analytics
+├ ƒ /api/v1/voice/billing
+├ ƒ /api/v1/voice/calls
+├ ƒ /api/v1/voice/calls/[id]
+├ ƒ /api/v1/voice/calls/[id]/end
+├ ƒ /api/v1/voice/calls/[id]/transfer
+├ ƒ /api/v1/voice/calls/inbound
+├ ƒ /api/v1/voice/campaigns
+├ ƒ /api/v1/voice/campaigns/[id]/actions
+├ ƒ /api/v1/voice/health
+├ ƒ /api/v1/workflows
+├ ƒ /api/v1/workflows/[id]/run
+├ ƒ /api/video-hub
+├ ƒ /api/video-studio/generate
+├ ƒ /api/video-studio/productions
+├ ƒ /api/video-studio/transcribe
+├ ƒ /api/voice-system
+├ ƒ /api/voice/agents
+├ ƒ /api/voice/appointments
+├ ƒ /api/voice/asr
+├ ƒ /api/voice/benchmarks
+├ ƒ /api/voice/business-hours
+├ ƒ /api/voice/callbacks
+├ ƒ /api/voice/calls
+├ ƒ /api/voice/campaigns
+├ ƒ /api/voice/consents
+├ ƒ /api/voice/conversations
+├ ƒ /api/voice/conversations/turn
+├ ƒ /api/voice/crm
+├ ƒ /api/voice/customer-consents
+├ ƒ /api/voice/dnc
+├ ƒ /api/voice/escalations
+├ ƒ /api/voice/health
+├ ƒ /api/voice/inbox
+├ ƒ /api/voice/intelligence
+├ ƒ /api/voice/ivr
+├ ƒ /api/voice/overview
+├ ƒ /api/voice/phone-numbers
+├ ƒ /api/voice/presence
+├ ƒ /api/voice/pronunciation
+├ ƒ /api/voice/queues
+├ ƒ /api/voice/recordings
+├ ƒ /api/voice/routing
+├ ƒ /api/voice/sip-trunks
+├ ƒ /api/voice/supervisor
+├ ƒ /api/voice/telephony/providers
+├ ƒ /api/voice/telephony/webhook
+├ ƒ /api/voice/tts
+├ ƒ /api/voice/usage
+├ ƒ /api/voice/voicemail
+├ ƒ /api/voice/voices
+├ ƒ /api/webhooks
+├ ƒ /api/webhooks/[id]
+├ ƒ /api/webhooks/deliveries
+├ ƒ /api/whatsapp/campaigns
+├ ƒ /api/whatsapp/inbox
+├ ƒ /api/whatsapp/inbox/[id]
+├ ƒ /api/whatsapp/numbers
+├ ƒ /api/whatsapp/send
+├ ƒ /api/whatsapp/webhook
+├ ƒ /api/workers
+├ ƒ /api/workers/action
+├ ƒ /api/workflow-factory/build
+├ ƒ /api/workflow-improvements
+├ ƒ /api/workflow-steps
+├ ƒ /api/workflow-usage-summaries
+├ ƒ /api/workflows
+├ ƒ /api/workflows/[id]
+├ ƒ /api/workflows/[id]/run
+├ ƒ /api/workforce/ai-employees
+├ ƒ /api/workforce/ai-employees/[id]/history
+├ ƒ /api/workforce/ai-employees/[id]/lifecycle
+├ ƒ /brand
+├ ƒ /dashboard
+├ ƒ /dashboard/super-admin/services
+├ ƒ /dashboard/super-admin/technology-studio
+├ ƒ /design
+├ ƒ /invoice
+├ ƒ /login
+├ ƒ /platform
+├ ƒ /platform/admin
+├ ƒ /platform/chat
+├ ƒ /platform/keys
+├ ƒ /platform/models
+├ ƒ /platform/projects
+├ ƒ /platform/settings
+├ ƒ /platform/usage
+├ ƒ /portal
+├ ƒ /portal/billing
+├ ƒ /portal/deliverables
+├ ƒ /portal/industry
+├ ƒ /portal/notifications
+├ ƒ /portal/projects
+├ ƒ /portal/projects/[id]
+├ ƒ /portal/services
+├ ƒ /portal/services/[slug]
+├ ƒ /portal/support
+├ ƒ /portal/support/[id]
+├ ƒ /site
+├ ƒ /site/about
+├ ƒ /site/book-a-consultation
+├ ƒ /site/careers
+├ ƒ /site/contact
+├ ƒ /site/diagrams
+├ ƒ /site/how-we-work
+├ ƒ /site/insights
+├ ƒ /site/platform
+├ ƒ /site/platform-overview
+├ ƒ /site/platform/voice-contact-center
+├ ƒ /site/press
+├ ƒ /site/pricing
+├ ƒ /site/privacy
+├ ƒ /site/projects
+├ ƒ /site/projects/[slug]
+├ ƒ /site/request-a-solution
+├ ƒ /site/services
+├ ƒ /site/services/[slug]
+├ ƒ /site/solutions
+├ ƒ /site/solutions/[slug]
+├ ƒ /site/stack
+├ ƒ /site/start-a-project
+├ ƒ /site/terms
+├ ƒ /site/work
+└ ƒ /sitemap.xml
+
+
+ƒ Proxy (Middleware)
+
+ƒ  (Dynamic)  server-rendered on demand
+
+✓ Finished writing to filesystem cache in 10.5s
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 33ms
+- Experiments (use with caution):
+  ⨯ turbopackFileSystemCacheForDev
+
+  Creating an optimized production build ...
+  Collecting page data using 1 worker ...
+  Generating static pages using 1 worker (0/442) ...
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+  Generating static pages using 1 worker (110/442) 
+  Generating static pages using 1 worker (220/442) 
+  Generating static pages using 1 worker (331/442) 
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+[SiteContent] read failed, serving default: Error: Refusing to start: DATABASE_URL is not set. Production requires a MySQL connection string of the form mysql://USER:PASSWORD@HOST:3306/DATABASE.
+See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production datasource, and this process will not silently fall back to it.
+    at <unknown> (src/lib/production-database.ts:239:11)
+    at <unknown> (src/lib/production-database.ts:245:1)
+    at aA (src/lib/db.ts:203:1)
+    at Object.get (src/lib/db.ts:221:24)
+    at f (src/lib/site-content.ts:31:26)
+    at g (src/components/site/announcement-bar.tsx:19:35)
+  237 |   const result = evaluateProductionDatasource(env);
+  238 |   if (!result.ok) {
+> 239 |     throw new Error(
+      |           ^
+  240 |       `Refusing to start: ${result.reason}\n` +
+  241 |         'See docs/PRODUCTION_MYSQL.md. SQLite is never an acceptable production ' +
+  242 |         'datasource, and this process will not silently fall back to it.',
+✓ Generating static pages using 1 worker (442/442) in 1362ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api
+├ ƒ /api/access-denied
+├ ƒ /api/admin/providers/quota
+├ ƒ /api/agent-capabilities
+├ ƒ /api/agent-company-access
+├ ƒ /api/agent-factory/build
+├ ƒ /api/agent-intelligence/agent-detail
+├ ƒ /api/agent-intelligence/agents
+├ ƒ /api/agent-intelligence/chat
+├ ƒ /api/agent-intelligence/departments
+├ ƒ /api/agent-learning/dashboard
+├ ƒ /api/agent-learning/evolution
+├ ƒ /api/agent-learning/knowledge
+├ ƒ /api/agent-learning/protective-mode
+├ ƒ /api/agent-learning/trigger-learning
+├ ƒ /api/agent-memory
+├ ƒ /api/agent-performance
+├ ƒ /api/agent-permissions
+├ ƒ /api/agent-runs/[taskId]
+├ ƒ /api/agent-runtime/execute
+├ ƒ /api/agent-runtime/health
+├ ƒ /api/agent-runtime/status
+├ ƒ /api/agent-stability/health
+├ ƒ /api/agent-status-history
+├ ƒ /api/agent-usage-summaries
+├ ƒ /api/agent-versions
+├ ƒ /api/agents
+├ ƒ /api/agents/[id]
+├ ƒ /api/agents/registry
+├ ƒ /api/ai-security/events
+├ ƒ /api/ai-security/rules
+├ ƒ /api/ai-security/stats
+├ ƒ /api/ai-workforce/alerts
+├ ƒ /api/ai-workforce/catalog
+├ ƒ /api/ai-workforce/communications
+├ ƒ /api/ai-workforce/execute
+├ ƒ /api/ai-workforce/executions/[id]
+├ ƒ /api/ai-workforce/instances
+├ ƒ /api/ai-workforce/instances/[id]/health
+├ ƒ /api/ai-workforce/metrics
+├ ƒ /api/ai-workforce/optimizations
+├ ƒ /api/ai-workforce/oversight
+├ ƒ /api/ai-workforce/recovery
+├ ƒ /api/ai/batch
+├ ƒ /api/ai/chat
+├ ƒ /api/ai/embeddings
+├ ƒ /api/ai/models
+├ ƒ /api/ai/parallel
+├ ƒ /api/ai/providers
+├ ƒ /api/ai/route
+├ ƒ /api/ai/stream
+├ ƒ /api/alerts
+├ ƒ /api/analytics
+├ ƒ /api/api-keys
+├ ƒ /api/api-keys/[id]
+├ ƒ /api/api-management
+├ ƒ /api/approval-engine
+├ ƒ /api/approvals
+├ ƒ /api/artifacts
+├ ƒ /api/artifacts/[id]
+├ ƒ /api/artifacts/[id]/download
+├ ƒ /api/audit-logs
+├ ƒ /api/auth/login
+├ ƒ /api/auth/logout
+├ ƒ /api/auth/me
+├ ƒ /api/auth/mfa/disable
+├ ƒ /api/auth/mfa/resend
+├ ƒ /api/auth/mfa/setup
+├ ƒ /api/auth/mfa/verify
+├ ƒ /api/auth/oauth/[provider]
+├ ƒ /api/auth/oauth/providers
+├ ƒ /api/auth/password-change
+├ ƒ /api/auth/password-reset
+├ ƒ /api/auth/register
+├ ƒ /api/auth/sessions
+├ ƒ /api/auth/sessions/cleanup
+├ ƒ /api/auth/sso
+├ ƒ /api/automation-suggestions
+├ ƒ /api/automation/execute
+├ ƒ /api/automation/logs
+├ ƒ /api/automation/triggers
+├ ƒ /api/automation/triggers/[id]
+├ ƒ /api/automation/triggers/[id]/toggle
+├ ƒ /api/avatar-voice/avatars
+├ ƒ /api/avatar-voice/generate-avatar
+├ ƒ /api/avatar-voice/generate-voice
+├ ƒ /api/backups
+├ ƒ /api/backups/create
+├ ƒ /api/backups/restore
+├ ƒ /api/billing/invoices
+├ ƒ /api/billing/payments
+├ ƒ /api/billing/plans
+├ ƒ /api/billing/subscriptions
+├ ƒ /api/billing/subscriptions/[id]
+├ ƒ /api/brands
+├ ƒ /api/capability/request
+├ ƒ /api/capability/requests
+├ ƒ /api/chat
+├ ƒ /api/command-agent/catalog
+├ ƒ /api/command-agent/chat
+├ ƒ /api/command-agent/runs/[id]
+├ ƒ /api/command-agent/stream
+├ ƒ /api/commands
+├ ƒ /api/companies
+├ ƒ /api/companies/[id]
+├ ƒ /api/company-access
+├ ƒ /api/company-memory
+├ ƒ /api/company-usage-summaries
+├ ƒ /api/company/agents/allowed
+├ ƒ /api/company/command
+├ ƒ /api/company/integrations
+├ ƒ /api/company/invitations/accept
+├ ƒ /api/company/knowledge
+├ ƒ /api/company/members
+├ ƒ /api/company/settings
+├ ƒ /api/company/skills/allowed
+├ ƒ /api/company/tasks
+├ ƒ /api/company/usage
+├ ƒ /api/company/workflows/allowed
+├ ƒ /api/cost-estimate
+├ ƒ /api/cost-estimates/[id]
+├ ƒ /api/crm-connections
+├ ƒ /api/crm/activities
+├ ƒ /api/crm/contacts
+├ ƒ /api/crm/contacts/[id]
+├ ƒ /api/crm/deals
+├ ƒ /api/crm/deals/[id]
+├ ƒ /api/crm/lead-score
+├ ƒ /api/crm/notes
+├ ƒ /api/crm/pipelines
+├ ƒ /api/cron
+├ ƒ /api/dashboard/cost
+├ ƒ /api/dashboard/security
+├ ƒ /api/dashboard/stats
+├ ƒ /api/dashboard/super-admin
+├ ƒ /api/dashboard/usage
+├ ƒ /api/db/backup
+├ ƒ /api/db/migrate
+├ ƒ /api/db/restore
+├ ƒ /api/department-memory
+├ ƒ /api/departments
+├ ƒ /api/departments/[id]
+├ ƒ /api/deploy
+├ ƒ /api/disaster-recovery
+├ ƒ /api/documents
+├ ƒ /api/ecosystem
+├ ƒ /api/ecosystem/[slug]
+├ ƒ /api/education-hub
+├ ƒ /api/email/accounts
+├ ƒ /api/email/inbox
+├ ƒ /api/email/reply
+├ ƒ /api/email/send
+├ ƒ /api/email/sync
+├ ƒ /api/email/templates
+├ ƒ /api/email/track/open/[token]
+├ ƒ /api/emergency
+├ ƒ /api/emergency/action
+├ ƒ /api/enterprise/activity
+├ ƒ /api/enterprise/agent-chat
+├ ƒ /api/enterprise/agent-factory/[id]
+├ ƒ /api/enterprise/agent-factory/create
+├ ƒ /api/enterprise/agents
+├ ƒ /api/enterprise/agents/[agentId]/detail
+├ ƒ /api/enterprise/agents/adaptive
+├ ƒ /api/enterprise/agents/run
+├ ƒ /api/enterprise/collaborations
+├ ƒ /api/enterprise/constitution
+├ ƒ /api/enterprise/conversations
+├ ƒ /api/enterprise/data-lake
+├ ƒ /api/enterprise/dcc
+├ ƒ /api/enterprise/department-ai
+├ ƒ /api/enterprise/departments
+├ ƒ /api/enterprise/engines
+├ ƒ /api/enterprise/events
+├ ƒ /api/enterprise/integrations
+├ ƒ /api/enterprise/knowledge
+├ ƒ /api/enterprise/mobile-apps
+├ ƒ /api/enterprise/orchestrator
+├ ƒ /api/enterprise/orchestrator/run
+├ ƒ /api/enterprise/orchestrator/status
+├ ƒ /api/enterprise/overview
+├ ƒ /api/enterprise/prompts
+├ ƒ /api/enterprise/rbac
+├ ƒ /api/enterprise/roadmap
+├ ƒ /api/enterprise/rules
+├ ƒ /api/enterprise/skills
+├ ƒ /api/enterprise/sops
+├ ƒ /api/enterprise/stats
+├ ƒ /api/enterprise/workflows
+├ ƒ /api/enterprise/workforce-evolution
+├ ƒ /api/evaluations
+├ ƒ /api/feature-flags
+├ ƒ /api/feedback
+├ ƒ /api/free-resources
+├ ƒ /api/funnels
+├ ƒ /api/gateway/sign
+├ ƒ /api/gateway/verify
+├ ƒ /api/governance/approvals
+├ ƒ /api/governance/evaluate
+├ ƒ /api/governance/policies
+├ ƒ /api/governance/status
+├ ƒ /api/gpu-monitor
+├ ƒ /api/health
+├ ƒ /api/health/deep
+├ ƒ /api/health/live
+├ ƒ /api/health/ping
+├ ƒ /api/health/ready
+├ ƒ /api/image-studio/generate
+├ ƒ /api/incidents
+├ ƒ /api/incidents/[id]
+├ ƒ /api/infra/connect
+├ ƒ /api/infra/minio/objects
+├ ƒ /api/infra/ping
+├ ƒ /api/infra/postgres/query
+├ ƒ /api/infra/redis/keys
+├ ƒ /api/infra/status
+├ ƒ /api/integrations
+├ ƒ /api/integrations/catalog
+├ ƒ /api/internal/client-executions/[id]
+├ ƒ /api/internal/client-invoices
+├ ƒ /api/internal/client-invoices/[id]/payments
+├ ƒ /api/internal/client-projects
+├ ƒ /api/internal/client-projects/[id]
+├ ƒ /api/internal/client-projects/[id]/deliverables
+├ ƒ /api/internal/client-projects/[id]/executions
+├ ƒ /api/internal/client-projects/[id]/messages
+├ ƒ /api/internal/client-projects/[id]/milestones
+├ ƒ /api/internal/client-projects/[id]/quotations
+├ ƒ /api/internal/client-tickets
+├ ƒ /api/internal/client-tickets/[id]
+├ ƒ /api/internal/clients
+├ ƒ /api/internal/clients/[companyId]
+├ ƒ /api/internal/industry-templates
+├ ƒ /api/internal/industry-templates/[id]
+├ ƒ /api/internal/security/access-violations
+├ ƒ /api/internal/service-offerings
+├ ƒ /api/interview-hub
+├ ƒ /api/jobs
+├ ƒ /api/jobs/[id]
+├ ƒ /api/jobs/stats
+├ ƒ /api/llm/models
+├ ƒ /api/llm/route
+├ ƒ /api/llm/stream
+├ ƒ /api/logs
+├ ƒ /api/marketing-kit
+├ ƒ /api/marketing-kit/[slug]
+├ ƒ /api/marketplace
+├ ƒ /api/marketplace/[id]
+├ ƒ /api/marketplace/[id]/install
+├ ƒ /api/marketplace/[id]/reviews
+├ ƒ /api/marketplace/installs
+├ ƒ /api/marketplace/templates
+├ ƒ /api/mcp-servers
+├ ƒ /api/mcp-servers/call
+├ ƒ /api/mcp-servers/test
+├ ƒ /api/media
+├ ƒ /api/media/ai-tag
+├ ƒ /api/media/folders
+├ ƒ /api/media/generate
+├ ƒ /api/media/jobs/[id]
+├ ƒ /api/media/upload
+├ ƒ /api/meetings
+├ ƒ /api/memory
+├ ƒ /api/memory/[id]
+├ ƒ /api/metrics
+├ ƒ /api/metrics/client
+├ ƒ /api/metrics/collect
+├ ƒ /api/metrics/prometheus
+├ ƒ /api/model-assignments
+├ ƒ /api/model-health
+├ ƒ /api/model-hub
+├ ƒ /api/models
+├ ƒ /api/music-studio/generate
+├ ƒ /api/music-studio/tracks
+├ ƒ /api/notifications
+├ ƒ /api/notifications/read
+├ ƒ /api/observability/dashboard
+├ ƒ /api/open-source-models
+├ ƒ /api/ops/backups/health
+├ ƒ /api/ops/backups/ingest
+├ ƒ /api/ops/environments/claim
+├ ƒ /api/ops/environments/result
+├ ƒ /api/outputs
+├ ƒ /api/outputs/[taskId]
+├ ƒ /api/payment-guard
+├ ƒ /api/payment-guard/report
+├ ƒ /api/portal/account
+├ ƒ /api/portal/billing
+├ ƒ /api/portal/dashboard
+├ ƒ /api/portal/deliverables
+├ ƒ /api/portal/deliverables/[id]/approve
+├ ƒ /api/portal/deliverables/[id]/download
+├ ƒ /api/portal/deliverables/[id]/revision
+├ ƒ /api/portal/documents/[id]/download
+├ ƒ /api/portal/industry/recommendations
+├ ƒ /api/portal/industry/recommendations/[id]
+├ ƒ /api/portal/industry/templates
+├ ƒ /api/portal/invoices/[id]
+├ ƒ /api/portal/notifications
+├ ƒ /api/portal/projects
+├ ƒ /api/portal/projects/[id]
+├ ƒ /api/portal/projects/[id]/documents
+├ ƒ /api/portal/projects/[id]/messages
+├ ƒ /api/portal/projects/[id]/withdraw
+├ ƒ /api/portal/quotations/[id]/respond
+├ ƒ /api/portal/services
+├ ƒ /api/portal/services/[slug]
+├ ƒ /api/portal/tickets
+├ ƒ /api/portal/tickets/[id]
+├ ƒ /api/productivity
+├ ƒ /api/productivity/report
+├ ƒ /api/projects
+├ ƒ /api/projects/[id]
+├ ƒ /api/projects/[id]/runs
+├ ƒ /api/prompts
+├ ƒ /api/prompts/[id]
+├ ƒ /api/protection
+├ ƒ /api/protection/evaluate
+├ ƒ /api/protection/logs
+├ ƒ /api/protection/report
+├ ƒ /api/public/contact
+├ ƒ /api/public/site-content
+├ ƒ /api/quality
+├ ƒ /api/queues
+├ ƒ /api/queues/[id]/items
+├ ƒ /api/queues/[id]/items/[itemId]
+├ ƒ /api/queues/[id]/process
+├ ƒ /api/queues/dead-letter
+├ ƒ /api/rag/chunks/[id]
+├ ƒ /api/rag/collections
+├ ƒ /api/rag/documents
+├ ƒ /api/rag/documents/[id]
+├ ƒ /api/rag/engine-stats
+├ ƒ /api/rag/feedback
+├ ƒ /api/rag/ingest
+├ ƒ /api/rag/logs
+├ ƒ /api/rag/query
+├ ƒ /api/rag/search
+├ ƒ /api/research-hub
+├ ƒ /api/research/analyze
+├ ƒ /api/research/reports/[id]
+├ ƒ /api/roles
+├ ƒ /api/runs
+├ ƒ /api/runs/[id]
+├ ƒ /api/runs/[id]/events
+├ ƒ /api/security-events
+├ ƒ /api/security/secrets
+├ ƒ /api/security/session
+├ ƒ /api/self-improvement
+├ ƒ /api/self-improvement/report
+├ ƒ /api/seo
+├ ƒ /api/seo/challenges
+├ ƒ /api/settings
+├ ƒ /api/sister-companies
+├ ƒ /api/skill-factory/build
+├ ƒ /api/skill-permissions
+├ ƒ /api/skill-runs/[taskId]
+├ ƒ /api/skill-validation-logs
+├ ƒ /api/skill-versions
+├ ƒ /api/skills
+├ ƒ /api/skills/[id]
+├ ƒ /api/skills/registry
+├ ƒ /api/sms
+├ ƒ /api/sms/campaigns
+├ ƒ /api/social/accounts
+├ ƒ /api/social/analytics
+├ ƒ /api/social/oauth/[provider]
+├ ƒ /api/social/publish
+├ ƒ /api/social/webhooks/[platform]
+├ ƒ /api/sop-updates
+├ ƒ /api/stats
+├ ƒ /api/storage/files
+├ ƒ /api/storage/files/[id]
+├ ƒ /api/super-admin
+├ ƒ /api/super-admin/ai/command-router
+├ ƒ /api/super-admin/ai/company-config
+├ ƒ /api/super-admin/ai/free-only
+├ ƒ /api/super-admin/ai/model-center
+├ ƒ /api/super-admin/ai/model-permissions
+├ ƒ /api/super-admin/ai/provider-quotas
+├ ƒ /api/super-admin/ai/provider-verifications
+├ ƒ /api/super-admin/ai/providers
+├ ƒ /api/super-admin/ai/providers/[id]
+├ ƒ /api/super-admin/ai/providers/[id]/test
+├ ƒ /api/super-admin/ai/routing-policies
+├ ƒ /api/super-admin/ai/usage
+├ ƒ /api/super-admin/backups
+├ ƒ /api/super-admin/browser/verify
+├ ƒ /api/super-admin/coding-agents
+├ ƒ /api/super-admin/command
+├ ƒ /api/super-admin/ecosystem/vault
+├ ƒ /api/super-admin/environments
+├ ƒ /api/super-admin/environments/[id]/apply
+├ ƒ /api/super-admin/environments/[id]/variables
+├ ƒ /api/super-admin/environments/[id]/versions
+├ ƒ /api/super-admin/link-coverage
+├ ƒ /api/super-admin/orchestrate
+├ ƒ /api/super-admin/repository/assess
+├ ƒ /api/super-admin/services
+├ ƒ /api/super-admin/services/[id]
+├ ƒ /api/super-admin/site-doctor
+├ ƒ /api/super-admin/technology-studio/agents
+├ ƒ /api/super-admin/technology-studio/approvals/[id]/review
+├ ƒ /api/super-admin/technology-studio/candidates/[id]/gates
+├ ƒ /api/super-admin/technology-studio/candidates/[id]/staging
+├ ƒ /api/super-admin/technology-studio/projects
+├ ƒ /api/super-admin/technology-studio/projects/[id]
+├ ƒ /api/super-admin/technology-studio/projects/[id]/approvals
+├ ƒ /api/super-admin/technology-studio/projects/[id]/assignments
+├ ƒ /api/super-admin/technology-studio/projects/[id]/assignments/[assignmentId]
+├ ƒ /api/super-admin/technology-studio/projects/[id]/candidates
+├ ƒ /api/super-admin/technology-studio/projects/[id]/conversations
+├ ƒ /api/super-admin/technology-studio/projects/[id]/conversations/[conversationId]/messages
+├ ƒ /api/super-admin/technology-studio/projects/[id]/events
+├ ƒ /api/super-admin/technology-studio/projects/[id]/reference-analysis
+├ ƒ /api/super-admin/technology-studio/projects/[id]/runs
+├ ƒ /api/super-admin/technology-studio/projects/[id]/tasks
+├ ƒ /api/super-admin/technology-studio/projects/[id]/tasks/[taskId]
+├ ƒ /api/super-admin/technology-studio/projects/[id]/workspaces
+├ ƒ /api/super-chat
+├ ƒ /api/sync
+├ ƒ /api/system-health
+├ ƒ /api/task-errors
+├ ƒ /api/task-steps/[taskId]
+├ ƒ /api/tasks
+├ ƒ /api/tasks/[id]
+├ ƒ /api/tenant-admin/config
+├ ƒ /api/tenant-admin/quotas
+├ ƒ /api/tenant-admin/users
+├ ƒ /api/tenant-gateway
+├ ƒ /api/tenant-gateway/distribution
+├ ƒ /api/tenant-gateway/logs
+├ ƒ /api/tickets
+├ ƒ /api/tickets/[id]
+├ ƒ /api/token-budget
+├ ƒ /api/token-usage
+├ ƒ /api/tool-approvals
+├ ƒ /api/tool-runs
+├ ƒ /api/tools
+├ ƒ /api/training
+├ ƒ /api/training/evaluations
+├ ƒ /api/training/sources
+├ ƒ /api/universities
+├ ƒ /api/universities/[id]
+├ ƒ /api/universities/accommodation
+├ ƒ /api/universities/courses
+├ ƒ /api/universities/scholarships
+├ ƒ /api/universities/stats
+├ ƒ /api/uploads
+├ ƒ /api/uploads/[id]
+├ ƒ /api/usage
+├ ƒ /api/usage/agents
+├ ƒ /api/usage/check
+├ ƒ /api/usage/workflows
+├ ƒ /api/users
+├ ƒ /api/users/[id]
+├ ƒ /api/users/invite
+├ ƒ /api/v1/agents
+├ ƒ /api/v1/agents/autonomy/[id]
+├ ƒ /api/v1/agents/execute
+├ ƒ /api/v1/ai/capabilities
+├ ƒ /api/v1/ai/health
+├ ƒ /api/v1/ai/tasks
+├ ƒ /api/v1/ai/tasks/[id]
+├ ƒ /api/v1/ai/usage
+├ ƒ /api/v1/analytics
+├ ƒ /api/v1/approvals
+├ ƒ /api/v1/approvals/[id]
+├ ƒ /api/v1/artifacts
+├ ƒ /api/v1/artifacts/[id]
+├ ƒ /api/v1/command
+├ ƒ /api/v1/crm/connections/verify
+├ ƒ /api/v1/crm/followup-drafts
+├ ƒ /api/v1/crm/preflight
+├ ƒ /api/v1/events
+├ ƒ /api/v1/gateway/anthropic/v1/messages
+├ ƒ /api/v1/gateway/gemini/v1beta/models/[model]/generateContent
+├ ƒ /api/v1/gateway/openai/v1/chat/completions
+├ ƒ /api/v1/gateway/openai/v1/responses
+├ ƒ /api/v1/health
+├ ƒ /api/v1/knowledge
+├ ƒ /api/v1/memory
+├ ƒ /api/v1/models
+├ ƒ /api/v1/models/inference
+├ ƒ /api/v1/platform/admin/fallbacks
+├ ƒ /api/v1/platform/admin/hardware
+├ ƒ /api/v1/platform/admin/licences
+├ ƒ /api/v1/platform/admin/overview
+├ ƒ /api/v1/platform/admin/providers/[configId]
+├ ƒ /api/v1/platform/admin/routing
+├ ƒ /api/v1/platform/chat
+├ ƒ /api/v1/platform/conversations
+├ ƒ /api/v1/platform/conversations/[conversationId]
+├ ƒ /api/v1/platform/embeddings
+├ ƒ /api/v1/platform/health
+├ ƒ /api/v1/platform/keys
+├ ƒ /api/v1/platform/keys/[keyId]
+├ ƒ /api/v1/platform/me
+├ ƒ /api/v1/platform/models
+├ ƒ /api/v1/platform/projects
+├ ƒ /api/v1/platform/usage
+├ ƒ /api/v1/platform/workspaces
+├ ƒ /api/v1/platform/workspaces/ensure
+├ ƒ /api/v1/projects
+├ ƒ /api/v1/projects/[id]
+├ ƒ /api/v1/projects/[id]/discover
+├ ƒ /api/v1/providers
+├ ƒ /api/v1/providers/[id]
+├ ƒ /api/v1/providers/[id]/test
+├ ƒ /api/v1/providers/decisions
+├ ƒ /api/v1/runs
+├ ƒ /api/v1/runs/[id]
+├ ƒ /api/v1/skills
+├ ƒ /api/v1/tasks
+├ ƒ /api/v1/tasks/[id]
+├ ƒ /api/v1/tools
+├ ƒ /api/v1/voice/agents
+├ ƒ /api/v1/voice/agents/[id]/versions
+├ ƒ /api/v1/voice/analytics
+├ ƒ /api/v1/voice/billing
+├ ƒ /api/v1/voice/calls
+├ ƒ /api/v1/voice/calls/[id]
+├ ƒ /api/v1/voice/calls/[id]/end
+├ ƒ /api/v1/voice/calls/[id]/transfer
+├ ƒ /api/v1/voice/calls/inbound
+├ ƒ /api/v1/voice/campaigns
+├ ƒ /api/v1/voice/campaigns/[id]/actions
+├ ƒ /api/v1/voice/health
+├ ƒ /api/v1/workflows
+├ ƒ /api/v1/workflows/[id]/run
+├ ƒ /api/video-hub
+├ ƒ /api/video-studio/generate
+├ ƒ /api/video-studio/productions
+├ ƒ /api/video-studio/transcribe
+├ ƒ /api/voice-system
+├ ƒ /api/voice/agents
+├ ƒ /api/voice/appointments
+├ ƒ /api/voice/asr
+├ ƒ /api/voice/benchmarks
+├ ƒ /api/voice/business-hours
+├ ƒ /api/voice/callbacks
+├ ƒ /api/voice/calls
+├ ƒ /api/voice/campaigns
+├ ƒ /api/voice/consents
+├ ƒ /api/voice/conversations
+├ ƒ /api/voice/conversations/turn
+├ ƒ /api/voice/crm
+├ ƒ /api/voice/customer-consents
+├ ƒ /api/voice/dnc
+├ ƒ /api/voice/escalations
+├ ƒ /api/voice/health
+├ ƒ /api/voice/inbox
+├ ƒ /api/voice/intelligence
+├ ƒ /api/voice/ivr
+├ ƒ /api/voice/overview
+├ ƒ /api/voice/phone-numbers
+├ ƒ /api/voice/presence
+├ ƒ /api/voice/pronunciation
+├ ƒ /api/voice/queues
+├ ƒ /api/voice/recordings
+├ ƒ /api/voice/routing
+├ ƒ /api/voice/sip-trunks
+├ ƒ /api/voice/supervisor
+├ ƒ /api/voice/telephony/providers
+├ ƒ /api/voice/telephony/webhook
+├ ƒ /api/voice/tts
+├ ƒ /api/voice/usage
+├ ƒ /api/voice/voicemail
+├ ƒ /api/voice/voices
+├ ƒ /api/webhooks
+├ ƒ /api/webhooks/[id]
+├ ƒ /api/webhooks/deliveries
+├ ƒ /api/whatsapp/campaigns
+├ ƒ /api/whatsapp/inbox
+├ ƒ /api/whatsapp/inbox/[id]
+├ ƒ /api/whatsapp/numbers
+├ ƒ /api/whatsapp/send
+├ ƒ /api/whatsapp/webhook
+├ ƒ /api/workers
+├ ƒ /api/workers/action
+├ ƒ /api/workflow-factory/build
+├ ƒ /api/workflow-improvements
+├ ƒ /api/workflow-steps
+├ ƒ /api/workflow-usage-summaries
+├ ƒ /api/workflows
+├ ƒ /api/workflows/[id]
+├ ƒ /api/workflows/[id]/run
+├ ƒ /api/workforce/ai-employees
+├ ƒ /api/workforce/ai-employees/[id]/history
+├ ƒ /api/workforce/ai-employees/[id]/lifecycle
+├ ƒ /brand
+├ ƒ /dashboard
+├ ƒ /dashboard/super-admin/services
+├ ƒ /dashboard/super-admin/technology-studio
+├ ƒ /design
+├ ƒ /invoice
+├ ƒ /login
+├ ○ /platform
+├ ○ /platform/admin
+├ ○ /platform/chat
+├ ○ /platform/keys
+├ ○ /platform/models
+├ ○ /platform/projects
+├ ○ /platform/settings
+├ ○ /platform/usage
+├ ƒ /portal
+├ ƒ /portal/billing
+├ ƒ /portal/deliverables
+├ ƒ /portal/industry
+├ ƒ /portal/notifications
+├ ƒ /portal/projects
+├ ƒ /portal/projects/[id]
+├ ƒ /portal/services
+├ ƒ /portal/services/[slug]
+├ ƒ /portal/support
+├ ƒ /portal/support/[id]
+├ ƒ /site
+├ ƒ /site/about
+├ ƒ /site/book-a-consultation
+├ ƒ /site/careers
+├ ƒ /site/contact
+├ ƒ /site/diagrams
+├ ƒ /site/how-we-work
+├ ƒ /site/insights
+├ ƒ /site/platform
+├ ƒ /site/platform-overview
+├ ƒ /site/platform/voice-contact-center
+├ ƒ /site/press
+├ ƒ /site/pricing
+├ ƒ /site/privacy
+├ ƒ /site/projects
+├ ƒ /site/projects/[slug]
+├ ƒ /site/request-a-solution
+├ ƒ /site/services
+├ ƒ /site/services/[slug]
+├ ƒ /site/solutions
+├ ƒ /site/solutions/[slug]
+├ ƒ /site/stack
+├ ƒ /site/start-a-project
+├ ƒ /site/terms
+├ ƒ /site/work
+└ ○ /sitemap.xml
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+
+> alolabs-agentos@1.0.0 build:services
+> node scripts/build-mini-services.mjs
+
+
+  .next/standalone/mini-services/realtime-service.cjs  1.3mb ⚠️
+  .next/standalone/mini-services/queue-service.cjs     1.1mb ⚠️
+
+⚡ Done in 229ms
+Verified standalone entrypoints and 12270 files; no local data or private-key signatures found.
+build exit=0

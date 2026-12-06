@@ -1,0 +1,39 @@
+# Read-only gh api output copied from /tmp/post-remediation/checks-and-pr.txt at 2026-12-05T05:45:43Z
+# No remote setting was modified. See docs/reviews/pr108-branch-protection-assessment.md
+
+# Check runs and PR state (read-only), 2026-12-05T05:24:05Z
+
+## check runs on origin/main (99bfaf53e254a51b75def9881f2c4e6d4c6455bd)
+Dependabot	completed	success	github-actions	2026-12-04T23:24:45Z
+Ask the application for backup health	completed	success	github-actions	2026-12-04T15:12:36Z
+Run verified server-side backup	completed	failure	github-actions	2026-12-04T02:38:37Z
+Deploy production	completed	skipped	github-actions	2026-12-03T18:33:37Z
+Deploy configuration (production bridge)	completed	skipped	github-actions	2026-12-03T18:29:00Z
+Analyze (javascript-typescript)	completed	success	github-actions	2026-12-03T18:33:42Z
+Dependency Audit	completed	failure	github-actions	2026-12-03T18:29:58Z
+Secret Scan	completed	success	github-actions	2026-12-03T18:29:15Z
+CI quality and production safety hard-gates	completed	success	github-actions	2026-12-03T18:33:37Z
+Login and MFA (isolated Chromium)	completed	success	github-actions	2026-12-03T18:30:48Z
+MySQL schema, client, and real read/write	completed	failure	github-actions	2026-12-03T18:30:19Z
+Redis shared state and gateway cancellation (ephemeral)	completed	failure	github-actions	2026-12-03T18:29:38Z
+TypeScript, tests, lint, and build	completed	success	github-actions	2026-12-03T18:33:46Z
+exit=0
+
+## check runs on f2ea8e3
+CodeQL	completed	success	github-advanced-security	2026-12-03T20:50:20Z
+TypeScript, tests, lint, and build	completed	success	github-actions	2026-12-03T20:50:56Z
+Dependency Review	completed	success	github-actions	2026-12-03T20:46:43Z
+Secret Scan	completed	success	github-actions	2026-12-03T20:46:46Z
+Login and MFA (isolated Chromium)	completed	success	github-actions	2026-12-03T20:48:55Z
+Analyze (javascript-typescript)	completed	success	github-actions	2026-12-03T20:50:25Z
+Dependency Audit	completed	failure	github-actions	2026-12-03T20:47:47Z
+Secret Scan	completed	success	github-actions	2026-12-03T20:46:37Z
+Dependency Audit	completed	failure	github-actions	2026-12-03T20:47:40Z
+Login and MFA (isolated Chromium)	completed	success	github-actions	2026-12-03T20:49:10Z
+TypeScript, tests, lint, and build	completed	success	github-actions	2026-12-03T20:51:11Z
+Analyze (javascript-typescript)	completed	success	github-actions	2026-12-03T20:50:27Z
+exit=0
+
+## gh pr view 108
+{"baseRefName":"main","headRefName":"arena/fe339399-alolabs-ai","headRefOid":"f2ea8e31b068222e8ed0cdb64862dfb584991272","isDraft":false,"mergeStateStatus":"UNSTABLE","mergeable":"MERGEABLE","number":108,"reviewDecision":"","reviews":[],"state":"OPEN","statusCheckRollup":[{"__typename":"CheckRun","completedAt":"2026-12-03T20:47:47Z","conclusion":"FAILURE","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199528579/job/144586961055","name":"Dependency Audit","startedAt":"2026-12-03T20:46:34Z","status":"COMPLETED","workflowName":"Security Scan"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:47:40Z","conclusion":"FAILURE","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199519662/job/144586927237","name":"Dependency Audit","startedAt":"2026-12-03T20:46:31Z","status":"COMPLETED","workflowName":"Security Scan"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:50:56Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199528561/job/144586962119","name":"TypeScript, tests, lint, and build","startedAt":"2026-12-03T20:46:35Z","status":"COMPLETED","workflowName":"CI"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:51:11Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199519844/job/144586926459","name":"TypeScript, tests, lint, and build","startedAt":"2026-12-03T20:46:31Z","status":"COMPLETED","workflowName":"CI"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:50:25Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199528539/job/144586961202","name":"Analyze (javascript-typescript)","startedAt":"2026-12-03T20:46:34Z","status":"COMPLETED","workflowName":"CodeQL Static Analysis"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:50:27Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199519736/job/144586925873","name":"Analyze (javascript-typescript)","startedAt":"2026-12-03T20:46:31Z","status":"COMPLETED","workflowName":"CodeQL Static Analysis"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:46:43Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199528654/job/144586961821","name":"Dependency Review","startedAt":"2026-12-03T20:46:35Z","status":"COMPLETED","workflowName":"Supply Chain (PR Dependency Review)"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:48:55Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199528561/job/144586961628","name":"Login and MFA (isolated Chromium)","startedAt":"2026-12-03T20:46:35Z","status":"COMPLETED","workflowName":"CI"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:49:10Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199519844/job/144586927226","name":"Login and MFA (isolated Chromium)","startedAt":"2026-12-03T20:46:31Z","status":"COMPLETED","workflowName":"CI"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:46:46Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199528579/job/144586961644","name":"Secret Scan","startedAt":"2026-12-03T20:46:35Z","status":"COMPLETED","workflowName":"Security Scan"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:46:37Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/actions/runs/47199519662/job/144586927756","name":"Secret Scan","startedAt":"2026-12-03T20:46:31Z","status":"COMPLETED","workflowName":"Security Scan"},{"__typename":"CheckRun","completedAt":"2026-12-03T20:50:20Z","conclusion":"SUCCESS","detailsUrl":"https://github.com/tech360-bd/alolabs_AI/runs/144589339474","name":"CodeQL","startedAt":"2026-12-03T20:50:16Z","status":"COMPLETED","workflowName":""}]}
+exit=0

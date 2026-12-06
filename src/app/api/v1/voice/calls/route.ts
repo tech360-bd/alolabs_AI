@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { v1Handler, V1Error } from '@/lib/v1'
 import { db } from '@/lib/db'
+import { evaluateHttpEmergency } from '@/lib/governance/http'
 import { startCall } from '@/lib/voice/call-service'
 import { isDncBlocked } from '@/lib/voice/consent'
 import { identifyCaller } from '@/lib/voice/customers'
@@ -44,6 +45,12 @@ export const GET = v1Handler(async ({ identity }, request) => {
 })
 
 export const POST = v1Handler(async ({ identity }, request) => {
+  // Emergency controls: an API-key caller could otherwise keep dialling while
+  // communication is stopped (the API-key block is a separate control).
+  // `startCall` enforces the same gate at the service layer.
+  const emergency = await evaluateHttpEmergency(request.method, 'outbound');
+  if (!emergency.allowed) throw new V1Error(emergency.reason, 503, 'EMERGENCY_STOP')
+
   const rate = await checkRateLimit(`voice:calls:post:${identity.companyId}`, 30, 60_000)
   if (!rate.allowed) throw new V1Error('Rate limited: max 30 call starts per minute', 429, 'RATE_LIMITED')
 

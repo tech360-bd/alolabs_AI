@@ -1,0 +1,16 @@
+=== post-remediation pass 3 started 2026-12-05T06:02:50Z ===
+STEP=01-identity EXIT=0 DURATION_S=1 LOG=artifacts/verification/pr108-post-remediation/pass3/01-identity.txt
+STEP=02-vitest EXIT=0 DURATION_S=359 LOG=artifacts/verification/pr108-post-remediation/pass3/02-vitest.txt
+STEP=03-lint EXIT=0 DURATION_S=80 LOG=artifacts/verification/pr108-post-remediation/pass3/03-lint.txt
+STEP=04-typecheck EXIT=0 DURATION_S=40 LOG=artifacts/verification/pr108-post-remediation/pass3/04-typecheck.txt
+STEP=05-typecheck-tests EXIT=0 DURATION_S=31 LOG=artifacts/verification/pr108-post-remediation/pass3/05-typecheck-tests.txt
+STEP=06-build EXIT=0 DURATION_S=105 LOG=artifacts/verification/pr108-post-remediation/pass3/06-build.txt
+STEP=07-standalone-inspect EXIT=0 DURATION_S=0 LOG=artifacts/verification/pr108-post-remediation/pass3/07-standalone-inspect.txt
+STEP=08-validators EXIT=0 DURATION_S=0 LOG=artifacts/verification/pr108-post-remediation/pass3/08-validators.txt
+STEP=09-audits EXIT=0 DURATION_S=3 LOG=artifacts/verification/pr108-post-remediation/pass3/09-audits.txt
+STEP=10-patches EXIT=1 DURATION_S=1 LOG=artifacts/verification/pr108-post-remediation/pass3/10-patches.txt
+STEP=11-final-state EXIT=0 DURATION_S=0 LOG=artifacts/verification/pr108-post-remediation/pass3/11-final-state.txt
+FAILED_STEPS=1
+STEP=10-patches RERUN EXIT=0 DURATION_S=1 LOG=artifacts/verification/pr108-post-remediation/pass3/10-patches.txt (the first run's overlap check was mis-specified; see the log header)
+FAILED_STEPS_AFTER_RERUN=0
+=== post-remediation pass 3 finished 2026-12-05T06:13:10Z ===

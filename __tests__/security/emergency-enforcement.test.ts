@@ -11,6 +11,7 @@
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { NextRequest, NextResponse } from 'next/server';
 import type { PrismaClient } from '@prisma/client';
@@ -28,7 +29,9 @@ import { createSessionToken } from '@/lib/auth';
 import { authenticateBearerSession } from '@/lib/api/bearer-session';
 import { secureRoute } from '@/lib/api/secure-route';
 import { apiKeyBlockReason } from '@/lib/v1-auth';
-import { QueueStoppedError, enqueue, type QueueItemData } from '@/lib/job-queue';
+import { verifyApiKey } from '@/lib/api-gateway';
+import { resolvePrincipal } from '@/lib/platform/principal';
+import { QueueStoppedError, enqueue, processQueue, type QueueItemData } from '@/lib/job-queue';
 import { emergencyMutationResponse, evaluateHttpEmergency } from '@/lib/governance/http';
 import { loadGovernanceState, resetGovernanceStateCache } from '@/lib/governance/emergency-state';
 import { setEmergencyControl } from '@/lib/governance/emergency';
@@ -559,6 +562,278 @@ describe('paid inference', () => {
       expect((error as Error).message).toMatch(/global emergency stop/i);
     }
     expect(paid.calls.length + local.calls.length).toBe(callsBefore);
+  });
+});
+
+describe('worker dispatch (processQueue)', () => {
+  // `processQueue` is the function that actually hands work to a handler. Its
+  // stop and GPU checks used to be unpinned (mutation survivors M23, M25): the
+  // existing "stop_queues" test passed only because engaging the control
+  // cancels every queued row, so an empty candidate list hid a missing gate.
+  // These tests put a queued row in place *after* the control is engaged — the
+  // shape of a row written around `enqueue()` — so the gate itself is what
+  // has to hold.
+  const queued = (queueId: string, jobType: string) =>
+    db.queueItem.create({ data: { queueId, jobType, payload: '{}', status: 'queued' } });
+
+  it('claims nothing while queues are stopped, and runs the same row once the stop is lifted', async () => {
+    const queue = await db.jobQueue.create({ data: { name: 'dispatch-stop', isActive: true, concurrency: 2 } });
+    await setEmergencyControl({ control: 'stop_queues', enabled: true, actor: OWNER });
+    const item = await queued(queue.id, 'agentos.run');
+
+    let handlerCalls = 0;
+    const handler = async () => {
+      handlerCalls += 1;
+      return { ok: true };
+    };
+    const stopped = await processQueue('dispatch-stop', handler);
+    expect(stopped).toEqual([]);
+    expect(handlerCalls).toBe(0);
+    const untouched = await db.queueItem.findUniqueOrThrow({ where: { id: item.id } });
+    expect(untouched).toMatchObject({ status: 'queued', attempts: 0, lockedBy: null });
+
+    await setEmergencyControl({
+      control: 'stop_queues',
+      enabled: false,
+      reason: 'Dispatch regression test: backlog cleared',
+      actor: OWNER,
+    });
+    const ran = await processQueue('dispatch-stop', handler);
+    expect(ran.map((result) => [result.id, result.status])).toEqual([[item.id, 'completed']]);
+    expect(handlerCalls).toBe(1);
+    expect((await db.queueItem.findUniqueOrThrow({ where: { id: item.id } })).status).toBe('completed');
+  });
+
+  it('claims nothing while the emergency state cannot be read', async () => {
+    const queue = await db.jobQueue.create({ data: { name: 'dispatch-unavailable', isActive: true, concurrency: 2 } });
+    const item = await queued(queue.id, 'agentos.run');
+    const outage = vi.spyOn(db.settings, 'findMany').mockRejectedValue(new Error('settings table unavailable'));
+    resetGovernanceStateCache();
+
+    let handlerCalls = 0;
+    const results = await processQueue('dispatch-unavailable', async () => {
+      handlerCalls += 1;
+      return { ok: true };
+    });
+    expect(results).toEqual([]);
+    expect(handlerCalls).toBe(0);
+    expect((await db.queueItem.findUniqueOrThrow({ where: { id: item.id } })).status).toBe('queued');
+
+    outage.mockRestore();
+    resetGovernanceStateCache();
+  });
+
+  it('leaves GPU-class work queued while GPU jobs are stopped and runs ordinary work', async () => {
+    const queue = await db.jobQueue.create({ data: { name: 'dispatch-gpu', isActive: true, concurrency: 2 } });
+    // Engage first: engaging `stop_gpu` cancels the GPU rows already queued, so
+    // rows created afterwards are the only ones the dispatch gate itself can
+    // be seen to hold back.
+    await setEmergencyControl({ control: 'stop_gpu', enabled: true, actor: OWNER });
+    const gpu = await queued(queue.id, 'gpu.render');
+    const ordinary = await queued(queue.id, 'agentos.run');
+
+    const handled: string[] = [];
+    const results = await processQueue('dispatch-gpu', async (job) => {
+      handled.push(job.jobType);
+      return { ok: true };
+    });
+    expect(handled).toEqual(['agentos.run']);
+    expect(results.map((result) => [result.id, result.status])).toEqual([[ordinary.id, 'completed']]);
+    expect((await db.queueItem.findUniqueOrThrow({ where: { id: gpu.id } })).status).toBe('queued');
+  });
+});
+
+describe('router posture without a fresh state read', () => {
+  // Mutation survivor M29: `applyEmergencyState(null)` must keep the last
+  // posture. Treating "no fresh read" as "all clear" would open the paid
+  // ceiling and drop a global stop the moment the 5 s cache entry expired.
+  it('keeps the paid ceiling closed and the last stop posture until a read succeeds', async () => {
+    resetGovernanceStateCache();
+    const router = new AIRouter();
+    const paid = new FakeProvider({
+      name: 'openai-compatible',
+      models: [{ id: 'shared-model', costPerMillionTokens: 2 }],
+    });
+    const local = new FakeProvider({ name: 'ollama', models: [{ id: 'shared-model' }] });
+    await Promise.all([paid.initialize(), local.initialize()]);
+    router.registerProvider(paid);
+    router.registerProvider(local, { isLocal: true });
+
+    // No read yet: a paid provider is not eligible, whatever the caller allows.
+    expect(() =>
+      router.route(chatRequest, undefined, { allowPaid: true, allowedProviderNames: ['openai-compatible'] }),
+    ).toThrow(AIProviderUnavailableError);
+    // A local provider is, so the refusal above is about the paid ceiling.
+    expect(router.route(chatRequest, undefined, { allowedProviderNames: ['ollama'] }).provider).toBe('ollama');
+
+    // After a successful read of a clear state the paid provider is eligible.
+    await router.refreshEmergencyState();
+    expect(
+      router.route(chatRequest, undefined, { allowPaid: true, allowedProviderNames: ['openai-compatible'] }).provider,
+    ).toBe('openai-compatible');
+
+    // A stop is read into this process's posture...
+    await setEmergencyControl({ control: 'global_stop', enabled: true, actor: OWNER });
+    await router.refreshEmergencyState();
+    const stopped = () => router.route(chatRequest, undefined, { allowedProviderNames: ['ollama'] });
+    expect(stopped).toThrow(AIRouterError);
+    try {
+      stopped();
+      throw new Error('route() must not succeed during a global stop');
+    } catch (error) {
+      expect((error as AIRouterError).statusCode).toBe(503);
+      expect((error as Error).message).toMatch(/global emergency stop/i);
+    }
+
+    // ...and it survives the cache entry expiring: with no fresh read the last
+    // posture stands rather than reverting to "all clear".
+    resetGovernanceStateCache();
+    expect(stopped).toThrow(AIRouterError);
+    expect(paid.calls).toEqual([]);
+    expect(local.calls).toEqual([]);
+  });
+});
+
+describe('API-key block at every entry point', () => {
+  // Mutation survivors M40 and M41: only `authenticateV1` was tested. The
+  // gateway and the platform principal resolver accept keys too, and a block
+  // that covers one of three doors is not a block.
+  const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+  const companyKey = 'alo_live_enforcement_gateway_key_0123456789';
+  const platformKey = 'alo_pk_enforcement_principal_key_0123456789';
+
+  async function seedKeys() {
+    await db.companyApiKey.deleteMany({});
+    await db.aiApiKey.deleteMany({});
+    await db.aiWorkspace.deleteMany({});
+    await db.companyApiKey.create({
+      data: {
+        companyId,
+        keyHash: sha256(companyKey),
+        keyPrefix: companyKey.slice(0, 12),
+        name: 'Gateway key',
+        scopes: JSON.stringify(['*']),
+      },
+    });
+    const workspace = await db.aiWorkspace.create({
+      data: { name: 'Enforcement workspace', slug: 'enforcement-workspace', ownerId: OWNER.userId, companyId },
+    });
+    await db.aiApiKey.create({
+      data: {
+        workspaceId: workspace.id,
+        name: 'Platform key',
+        keyHash: sha256(platformKey),
+        keyPrefix: platformKey.slice(0, 12),
+        scopes: JSON.stringify(['*']),
+        createdBy: OWNER.userId,
+      },
+    });
+    return workspace;
+  }
+
+  const principalRequest = () =>
+    new NextRequest('https://alolabs.test/api/v1/platform/chat', {
+      method: 'POST',
+      headers: { 'x-api-key': platformKey },
+    });
+
+  it('the gateway and the principal resolver refuse a valid key while keys are blocked', async () => {
+    const workspace = await seedKeys();
+    expect(await verifyApiKey(companyKey)).toMatchObject({ company: { id: companyId } });
+    expect(await resolvePrincipal(principalRequest())).toMatchObject({
+      kind: 'api-key',
+      workspaceId: workspace.id,
+      companyId,
+    });
+
+    await setEmergencyControl({ control: 'block_apikeys', enabled: true, actor: OWNER });
+
+    expect(await verifyApiKey(companyKey)).toBeNull();
+    expect(await resolvePrincipal(principalRequest())).toBeNull();
+    expect(await db.securityEvent.count({ where: { type: 'emergency_api_key_blocked' } })).toBeGreaterThan(0);
+
+    // The key is blocked, not deleted, and a session is not an API key.
+    expect(await db.companyApiKey.count({ where: { isActive: true } })).toBe(1);
+    const token = await createSessionToken(OWNER.userId);
+    const session = await resolvePrincipal(
+      new NextRequest('https://alolabs.test/api/v1/platform/chat', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(session).toMatchObject({ kind: 'session', companyId });
+
+    await setEmergencyControl({
+      control: 'block_apikeys',
+      enabled: false,
+      reason: 'Enforcement regression test: key block lifted',
+      actor: OWNER,
+    });
+    expect(await verifyApiKey(companyKey)).toMatchObject({ company: { id: companyId } });
+    expect(await resolvePrincipal(principalRequest())).toMatchObject({ kind: 'api-key' });
+  });
+
+  it('the gateway and the principal resolver refuse every key while the emergency state cannot be read', async () => {
+    await seedKeys();
+    const outage = vi.spyOn(db.settings, 'findMany').mockRejectedValue(new Error('settings table unavailable'));
+    resetGovernanceStateCache();
+
+    expect(await verifyApiKey(companyKey)).toBeNull();
+    expect(await resolvePrincipal(principalRequest())).toBeNull();
+
+    outage.mockRestore();
+    resetGovernanceStateCache();
+    expect(await verifyApiKey(companyKey)).toMatchObject({ company: { id: companyId } });
+  });
+});
+
+describe('unattended self-healing pause', () => {
+  // Mutation survivors M49 and M50. The existing test engaged read-only first
+  // and never lifted it before engaging the global stop, so removing either
+  // the "unreadable" or the "global stop" term changed nothing it observed.
+  async function unhealthy(agentId: string) {
+    const { SelfHealingEngine } = await import('@/lib/self-healing');
+    const { getAgentHealthMonitor } = await import('@/lib/agent-runtime/health');
+    const monitor = getAgentHealthMonitor();
+    for (let i = 0; i < 3; i += 1) monitor.recordFailure(agentId, 10, 'boom');
+    expect(monitor.getUnhealthyAgents().some((agent) => agent.agentId === agentId)).toBe(true);
+    const engine = new SelfHealingEngine();
+    const tick = () => (engine as unknown as { checkAndRecover(): Promise<void> }).checkAndRecover();
+    return { engine, tick };
+  }
+
+  it('recovers nothing while the emergency state cannot be read', async () => {
+    const { engine, tick } = await unhealthy('agent-unreadable');
+    const outage = vi.spyOn(db.settings, 'findMany').mockRejectedValue(new Error('settings table unavailable'));
+    resetGovernanceStateCache();
+
+    await tick();
+    expect(engine.getHistory('agent-unreadable')).toEqual([]);
+
+    // Control: with the table readable and nothing engaged, the same agent is
+    // recovered — so the assertion above is not passing because the monitor is
+    // inert.
+    outage.mockRestore();
+    resetGovernanceStateCache();
+    await tick();
+    expect(engine.getHistory('agent-unreadable')).toHaveLength(1);
+  });
+
+  it('recovers nothing while a global stop is the only control engaged', async () => {
+    const { engine, tick } = await unhealthy('agent-global-stop');
+    await setEmergencyControl({ control: 'global_stop', enabled: true, actor: OWNER });
+
+    await tick();
+    expect(engine.getHistory('agent-global-stop')).toEqual([]);
+
+    await setEmergencyControl({
+      control: 'global_stop',
+      enabled: false,
+      reason: 'Self-healing regression test: stop lifted',
+      actor: OWNER,
+    });
+    await tick();
+    expect(engine.getHistory('agent-global-stop')).toHaveLength(1);
   });
 });
 

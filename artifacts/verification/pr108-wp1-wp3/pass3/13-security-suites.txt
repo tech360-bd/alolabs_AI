@@ -1,0 +1,34 @@
+# Security and WP-1 suites in the Pass 3 full run (from 01-vitest.log), cwd /home/user/alolabs_AI, 2026-12-04T22:35:34Z
+ ✓ __tests__/security/emergency-enforcement.test.ts (20 tests) 1015ms
+ ✓ __tests__/security/emergency-communication-stop.test.ts (26 tests) 3560ms
+ ✓ __tests__/security/emergency-controls.test.ts (20 tests) 1194ms
+ ✓ __tests__/security/ssrf-e2e.test.ts (45 tests) 38ms
+ ✓ src/__tests__/lib/cron-jobs.test.ts (34 tests) 67ms
+ ✓ __tests__/security/autonomy-policy.test.ts (28 tests) 601ms
+ ✓ __tests__/security/tenant-isolation.test.ts (12 tests) 965ms
+ ✓ __tests__/security/cross-surface-tenant.test.ts (5 tests) 1105ms
+ ✓ __tests__/unit/lib/api-auth-typed-errors.test.ts (19 tests) 35ms
+ ✓ __tests__/security/emergency-proxy-gate.test.ts (15 tests) 81ms
+ ✓ __tests__/security/emergency-campaigns.test.ts (7 tests) 2187ms
+ ✓ __tests__/integration/voice-campaigns.test.ts (9 tests) 119ms
+ ✓ __tests__/security/quota-concurrency.test.ts (14 tests) 6705ms
+ ✓ __tests__/security/emergency-state-loader.test.ts (10 tests) 590ms
+ ✓ __tests__/security/emergency-worker-loop.test.ts (5 tests) 43ms
+ ✓ __tests__/unit/lib/governance/database-time.test.ts (17 tests) 13ms
+ ✓ __tests__/security/rate-limit-shared.test.ts (7 tests) 166ms
+ ✓ __tests__/security/ssrf-pinned-transport.test.ts (7 tests) 91ms
+ ✓ __tests__/security/tenant-migration.test.ts (10 tests) 746ms
+ ✓ __tests__/security/ops-environment-apply.test.ts (9 tests) 25ms
+ ✓ __tests__/security/request-ip.test.ts (17 tests) 22ms
+ ✓ __tests__/security/factory-build-requests-tenant.test.ts (4 tests) 829ms
+ ✓ __tests__/security/approval-tenant.test.ts (4 tests) 1038ms
+ ✓ __tests__/security/ops-backup-ingest.test.ts (10 tests) 34ms
+ ✓ __tests__/security/system-operation.test.ts (8 tests) 614ms
+ ✓ __tests__/security/legacy-routes-tenant.test.ts (7 tests) 736ms
+ ✓ __tests__/unit/lib/audit-events-client.test.ts (3 tests) 9ms
+grep_exit=0
+# suite totals
+ Test Files  302 passed | 2 skipped (304)
+      Tests  3349 passed | 18 skipped (3367)
+   Duration  372.37s (transform 13.93s, setup 18.70s, import 25.05s, tests 141.03s, environment 145.33s)
+grep_exit=0

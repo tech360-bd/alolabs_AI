@@ -30,17 +30,35 @@ assert_table_count() {
   [[ "$actual" == "$expected" ]] || { echo "Expected $expected TechnologyStudio tables; found $actual." >&2; exit 1; }
 }
 
+run_with_diagnostic() {
+  local label="$1" log_file status message
+  shift
+  log_file="$(mktemp /tmp/studio-mysql.XXXXXX.log)"
+  if "$@" >"$log_file" 2>&1; then
+    cat "$log_file"
+    rm -f "$log_file"
+    return 0
+  else
+    status=$?
+    cat "$log_file" >&2
+    message="$(tail -n 8 "$log_file" | tr '\n' ' ' | cut -c1-1000)"
+    echo "::error title=${label}::${message}"
+    rm -f "$log_file"
+    return "$status"
+  fi
+}
+
 assert_table_count 0
-"${mysql_ci[@]}" < "$forward"
+run_with_diagnostic 'Studio forward migration failed' "${mysql_ci[@]}" < "$forward"
 assert_table_count 11
 
 # Exercise actual Prisma reads/writes, tenant filter, uniqueness, baseline FK,
 # transactional rollback and indexes against the just-migrated disposable DB.
-npx tsx scripts/test-studio-mysql-migration.ts
+run_with_diagnostic 'Studio Prisma acceptance failed' npx tsx scripts/test-studio-mysql-migration.ts
 
-"${mysql_ci[@]}" < "$rollback"
+run_with_diagnostic 'Studio rollback migration failed' "${mysql_ci[@]}" < "$rollback"
 assert_table_count 0
-"${mysql_ci[@]}" < "$forward"
+run_with_diagnostic 'Studio migration reapply failed' "${mysql_ci[@]}" < "$forward"
 assert_table_count 11
 
 server_version="$("${mysql_ci[@]}" -e 'SELECT VERSION()')"

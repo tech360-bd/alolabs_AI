@@ -1,0 +1,8 @@
+# npm run typecheck, 2026-12-05T06:10:10Z
+
+> alolabs-agentos@1.0.0 typecheck
+> next typegen && node scripts/typecheck/run.mjs
+
+Generating route types...
+✓ Types generated successfully
+typecheck exit=0

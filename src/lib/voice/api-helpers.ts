@@ -9,7 +9,8 @@
  */
 
 import { NextResponse } from 'next/server'
-import { requireCompanyAuth, type AuthenticatedUser } from '@/lib/api-auth'
+import { requireCompanyAuth, apiAuthErrorResponse, type AuthenticatedUser } from '@/lib/api-auth'
+import { EmergencyStopError, emergencyHttpResponse } from '@/lib/governance/http'
 
 export type CompanyAuth = AuthenticatedUser & { companyId: string }
 
@@ -34,13 +35,27 @@ export async function withCompany<T>(handler: Handler<T>): Promise<NextResponse 
     let auth: CompanyAuth
     try {
       auth = await requireCompanyAuth()
-    } catch {
-      return jsonError('Unauthorized — company session required', 401)
+    } catch (err) {
+      // The guard's own status decides the answer: 401 when there is no usable
+      // credential, 403 when the session is real but no company can be resolved
+      // for it. Anything else is a genuine server error and must not be
+      // reported as "log in again".
+      const failure = apiAuthErrorResponse(err)
+      if (failure) {
+        return failure.status === 401
+          ? jsonError('Unauthorized — company session required', 401)
+          : jsonError('Forbidden — no company is linked to this session', 403)
+      }
+      throw err
     }
     const result = await handler(auth)
     if (result instanceof RawResponse) return result.response
     return NextResponse.json(result as Record<string, unknown>)
   } catch (err) {
+    // A handler reached a service-layer emergency gate (for example `startCall`).
+    if (err instanceof EmergencyStopError) return emergencyHttpResponse(err.decision)
+    const failure = apiAuthErrorResponse(err)
+    if (failure) return jsonError(failure.error, failure.status)
     const message = err instanceof Error ? err.message : 'Internal error'
     if (/Unauthorized/i.test(message)) return jsonError(message, 401)
     if (/not found for this tenant/i.test(message)) return jsonError(message, 404)

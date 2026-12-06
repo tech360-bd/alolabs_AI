@@ -7,7 +7,20 @@ import { passwordPolicySchema } from '@/lib/auth/password-policy';
 import { parseBody } from '@/lib/validators';
 import crypto from 'node:crypto';
 import { checkLimit } from '@/lib/security/rate-limiter';
+import { evaluateHttpEmergency } from '@/lib/governance/http';
 import { SMTPEmailService } from '@/lib/email/smtp';
+
+/**
+ * Emergency refusal for this public endpoint. The body is deliberately generic
+ * (no control name): the caller is told the service is unavailable, nothing
+ * about which control is engaged.
+ */
+function temporarilyUnavailable() {
+  return NextResponse.json(
+    { success: false, error: 'SERVICE_UNAVAILABLE', message: 'Password recovery is temporarily unavailable.' },
+    { status: 503, headers: { 'retry-after': '60' } },
+  );
+}
 
 const digest = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
 
@@ -28,6 +41,11 @@ function getClientIp(request: NextRequest): string {
 
 export async function POST(request: NextRequest) {
   try {
+    // Emergency controls: both halves of this endpoint change state (issue a
+    // recovery code, or rotate the password), so a global stop, read-only mode
+    // or an unreadable emergency state refuses them.
+    if (!(await evaluateHttpEmergency(request.method, 'mutating')).allowed) return temporarilyUnavailable();
+
     const body = await request.json().catch(() => null);
     const parsed = parseBody(resetRequestSchema, body);
     if (parsed.error) {
@@ -42,6 +60,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 });
     }
     if (!token) {
+      // Emergency controls: delivering the recovery code is an outbound email.
+      // It is refused while communication is stopped — before a code is minted,
+      // so no credential is left waiting for a message that will never go out.
+      if (!(await evaluateHttpEmergency(request.method, 'outbound')).allowed) return temporarilyUnavailable();
+
       // SECURITY AUDIT: Enforce server-only access and validate SMTP config
       if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
         console.error('[Password Reset] SMTP configuration missing or incomplete');

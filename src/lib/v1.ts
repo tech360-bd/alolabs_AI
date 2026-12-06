@@ -10,6 +10,7 @@ import type { NextRequest } from 'next/server';
 import { authenticateV1, hasScope, type V1Identity } from '@/lib/v1-auth';
 import { db } from '@/lib/db';
 import { checkEndpointLimit } from '@/lib/security/rate-limiter';
+import { EmergencyStopError } from '@/lib/governance/http';
 
 export interface V1Context {
   identity: V1Identity;
@@ -90,6 +91,18 @@ export function v1Handler<T>(
         return NextResponse.json(
           { success: false, error: { code: error.code, message: error.message } },
           { status: error.status },
+        );
+      }
+      // A service-layer chokepoint (for example `startCall`) refused because an
+      // emergency control is engaged. Same 503 contract as the HTTP gate, in the
+      // v1 error shape.
+      if (error instanceof EmergencyStopError) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: { code: error.code, message: error.message, details: { control: error.decision.control } },
+          },
+          { status: error.status, headers: { 'retry-after': '60' } },
         );
       }
       console.error('[api/v1]', error);

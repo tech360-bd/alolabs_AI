@@ -1,0 +1,6 @@
+# npm run typecheck:tests, 2026-12-05T06:10:50Z
+
+> alolabs-agentos@1.0.0 typecheck:tests
+> node scripts/typecheck/run.mjs --tests
+
+typecheck-tests exit=0

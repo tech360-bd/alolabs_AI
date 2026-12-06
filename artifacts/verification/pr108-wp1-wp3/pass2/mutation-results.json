@@ -1,0 +1,745 @@
+{
+  "runner": "wp1-pass2-mutation-runner",
+  "started_utc": "2026-12-04T22:15:04Z",
+  "workspace": "/tmp/wp1-pass2/workspace",
+  "vitest": "node node_modules/vitest/vitest.mjs run",
+  "suites": [
+    "__tests__/security/emergency-state-loader.test.ts",
+    "__tests__/security/emergency-enforcement.test.ts",
+    "__tests__/security/emergency-controls.test.ts"
+  ],
+  "pristine_sha256": {
+    "src/lib/governance/emergency-state.ts": "c3c716aa4d4fd22517b30ffe7a3133dc222fab89e359dfd089d6a594e455582b",
+    "src/lib/job-queue.ts": "843909b8f44f785a893018ae5aec73a8f9d6021802a70d91a170b2d39888b7b6",
+    "src/lib/ai-router/router.ts": "380da6d946635abaf80d947c13f1068aca31f6b8c55a95e7fbba8d01eae0a934",
+    "src/lib/governance/emergency.ts": "1ef8e6538ea5c1566d2c0e2703aacb8cdd6204290b40caec2899aa3de70fc1d6",
+    "src/lib/api-gateway.ts": "df669ac15c9a47dceaab8d8bfe322a791a211581eb6e781d682bd083d427eec0",
+    "src/lib/platform/principal.ts": "abc3f24975c9830eb62a9fe35cb544926027a24c8d37df800be4cac3d073dee3",
+    "src/lib/self-healing/index.ts": "546b87fc0da2edb602ebd290b325eb5e94d5f23214943034f67fae09fc145c90"
+  },
+  "mutants": [
+    {
+      "id": "M02",
+      "file": "src/lib/governance/emergency-state.ts",
+      "mutation": "legacy {active} row ignored",
+      "old": "      return record.enabled === true || record.active === true;",
+      "new": "      return record.enabled === true;",
+      "expected_test": "honours a legacy {active: true} row written by the older console",
+      "started_utc": "2026-12-04T22:15:04Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "9061c136924b627710aa6a7fcc38751592f843d2dae515080bdf10cf228c669e",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M02.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 4.84,
+        "json": "mutant-M02.json",
+        "log": "mutant-M02.log",
+        "numTotalTests": 50,
+        "numPassedTests": 47,
+        "numFailedTests": 3,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-state-loader.test.ts",
+            "fullName": "legacy and canonical writers honours a legacy {active: true} row written by the older console",
+            "firstMessage": [
+              "AssertionError: expected false to be true // Object.is equality",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-state-loader.test.ts:63:30",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-state-loader.test.ts",
+            "fullName": "legacy and canonical writers honours every legacy key the older console writes",
+            "firstMessage": [
+              "AssertionError: expected { globalStop: false, \u2026(9) } to match object { globalStop: false, \u2026(7) }",
+              "(2 matching properties omitted from actual)",
+              "    at Proxy.<anonymous> (file:///tmp/wp1-pass2/workspace/node_modules/@vitest/expect/dist/index.js:1283:10)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-state-loader.test.ts",
+            "fullName": "values the loader cannot understand reads only an explicit boolean true as engaged",
+            "firstMessage": [
+              "AssertionError: expected false to be true // Object.is equality",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-state-loader.test.ts:108:44",
+              "    at file:///tmp/wp1-pass2/workspace/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "legacy and canonical writers honours a legacy {active: true} row written by the older console",
+        "legacy and canonical writers honours every legacy key the older console writes",
+        "values the loader cannot understand reads only an explicit boolean true as engaged"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "c3c716aa4d4fd22517b30ffe7a3133dc222fab89e359dfd089d6a594e455582b",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:15:09Z"
+    },
+    {
+      "id": "M04",
+      "file": "src/lib/governance/emergency-state.ts",
+      "mutation": "state cache TTL 5 s -> 10 min",
+      "old": "const STATE_CACHE_TTL_MS = 5_000;",
+      "new": "const STATE_CACHE_TTL_MS = 600_000;",
+      "expected_test": "trusts a successful read for 5 seconds, then reads again",
+      "started_utc": "2026-12-04T22:15:09Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "9fb484f529b3379b60703b3ab10a6f7be6e2f4404f0f6b0d2fe01a0ea3360d09",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M04.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 4.64,
+        "json": "mutant-M04.json",
+        "log": "mutant-M04.log",
+        "numTotalTests": 50,
+        "numPassedTests": 49,
+        "numFailedTests": 1,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-state-loader.test.ts",
+            "fullName": "how long a read is trusted trusts a successful read for 5 seconds, then reads again",
+            "firstMessage": [
+              "AssertionError: expected { globalStop: false, \u2026(9) } to be null",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-state-loader.test.ts:175:45",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "how long a read is trusted trusts a successful read for 5 seconds, then reads again"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "c3c716aa4d4fd22517b30ffe7a3133dc222fab89e359dfd089d6a594e455582b",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:15:13Z"
+    },
+    {
+      "id": "M05",
+      "file": "src/lib/governance/emergency-state.ts",
+      "mutation": "unavailable cache TTL 1 s -> 10 min",
+      "old": "const UNAVAILABLE_CACHE_TTL_MS = 1_000;",
+      "new": "const UNAVAILABLE_CACHE_TTL_MS = 600_000;",
+      "expected_test": "retries an unreadable state after 1 second instead of caching the failure",
+      "started_utc": "2026-12-04T22:15:13Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "4d86145a2fd308f2b0ace81250310bfdc362a4387d3a0f72cc279426348e49fe",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M05.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 4.68,
+        "json": "mutant-M05.json",
+        "log": "mutant-M05.log",
+        "numTotalTests": 50,
+        "numPassedTests": 49,
+        "numFailedTests": 1,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-state-loader.test.ts",
+            "fullName": "how long a read is trusted retries an unreadable state after 1 second instead of caching the failure",
+            "firstMessage": [
+              "AssertionError: expected \"Mock\" to be called 2 times, but got 1 times",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-state-loader.test.ts:192:19",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "how long a read is trusted retries an unreadable state after 1 second instead of caching the failure"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "c3c716aa4d4fd22517b30ffe7a3133dc222fab89e359dfd089d6a594e455582b",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:15:18Z"
+    },
+    {
+      "id": "M06a",
+      "file": "src/lib/governance/emergency-state.ts",
+      "mutation": "revocation-floor key never read (as tabled in the review)",
+      "old": "      sessionsRevokedAt: readTimestamp(byKey.get(SESSION_REVOCATION_KEY)),",
+      "new": "      sessionsRevokedAt: null,",
+      "expected_test": "revoke_sessions invalidates database and legacy sessions and sets the floor",
+      "started_utc": "2026-12-04T22:15:18Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "da04a581c01a3a4f7606301db08cda63732a9574a5c1435944dc62d6bb2e8d03",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M06a.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 4.79,
+        "json": "mutant-M06a.json",
+        "log": "mutant-M06a.log",
+        "numTotalTests": 50,
+        "numPassedTests": 46,
+        "numFailedTests": 4,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-controls.test.ts",
+            "fullName": "real side effects revoke_sessions invalidates database and legacy sessions and sets the floor",
+            "firstMessage": [
+              "AssertionError: expected null to deeply equal Any<String>",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-controls.test.ts:207:37",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-controls.test.ts",
+            "fullName": "real side effects the revocation floor refuses a session that survived the row update",
+            "firstMessage": [
+              "AssertionError: expected { userId: 'member-1', \u2026(3) } to be null",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-controls.test.ts:244:48",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-controls.test.ts",
+            "fullName": "the revocation floor uses the database clock writes the floor from the database clock, so a drifted host neither locks the owner out nor spares a session",
+            "firstMessage": [
+              "AssertionError: expected NaN to be less than 10000",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-controls.test.ts:382:72",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-controls.test.ts",
+            "fullName": "stop all and the audit trail engages every control in one call and audits each change",
+            "firstMessage": [
+              "AssertionError: expected null to deeply equal Any<String>",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-controls.test.ts:564:37",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "real side effects revoke_sessions invalidates database and legacy sessions and sets the floor",
+        "real side effects the revocation floor refuses a session that survived the row update",
+        "the revocation floor uses the database clock writes the floor from the database clock, so a drifted host neither locks the owner out nor spares a session",
+        "stop all and the audit trail engages every control in one call and audits each change"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "c3c716aa4d4fd22517b30ffe7a3133dc222fab89e359dfd089d6a594e455582b",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:15:23Z"
+    },
+    {
+      "id": "M06b",
+      "file": "src/lib/governance/emergency-state.ts",
+      "mutation": "revocation-floor key renamed through the shared constant (writer and reader together)",
+      "old": "export const SESSION_REVOCATION_KEY = 'emergency_sessions_revoked_at';",
+      "new": "export const SESSION_REVOCATION_KEY = 'emergency_sessions_revoked_at_renamed';",
+      "expected_test": null,
+      "started_utc": "2026-12-04T22:15:23Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "3265bec2d16db3370cff565e17a9f84d5687a83f013ad7fcab9794b721b37c18",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M06b.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 0,
+        "duration_s": 5.09,
+        "json": "mutant-M06b.json",
+        "log": "mutant-M06b.log",
+        "numTotalTests": 50,
+        "numPassedTests": 50,
+        "numFailedTests": 0,
+        "numPendingTests": 0,
+        "success": true,
+        "failed": []
+      },
+      "full_run": {
+        "command": "node node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M06b-full.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 0,
+        "duration_s": 351.58,
+        "json": "mutant-M06b-full.json",
+        "log": "mutant-M06b-full.log",
+        "numTotalTests": 3367,
+        "numPassedTests": 3349,
+        "numFailedTests": 0,
+        "numPendingTests": 18,
+        "success": true,
+        "failed": []
+      },
+      "status": "SURVIVED",
+      "restored_sha256": "c3c716aa4d4fd22517b30ffe7a3133dc222fab89e359dfd089d6a594e455582b",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:21:20Z"
+    },
+    {
+      "id": "M06c",
+      "file": "src/lib/governance/emergency-state.ts",
+      "mutation": "revocation-floor key renamed on the reader side only",
+      "old": "      sessionsRevokedAt: readTimestamp(byKey.get(SESSION_REVOCATION_KEY)),",
+      "new": "      sessionsRevokedAt: readTimestamp(byKey.get('emergency_sessions_revoked_at_renamed')),",
+      "expected_test": "revoke_sessions invalidates database and legacy sessions and sets the floor",
+      "started_utc": "2026-12-04T22:21:20Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "68f5ecb245f7f8cbcc10d48fb54d68605d8f12f577cf8234e7d3e1807e2dd2b4",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M06c.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 5.15,
+        "json": "mutant-M06c.json",
+        "log": "mutant-M06c.log",
+        "numTotalTests": 50,
+        "numPassedTests": 46,
+        "numFailedTests": 4,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-controls.test.ts",
+            "fullName": "real side effects revoke_sessions invalidates database and legacy sessions and sets the floor",
+            "firstMessage": [
+              "AssertionError: expected null to deeply equal Any<String>",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-controls.test.ts:207:37",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-controls.test.ts",
+            "fullName": "real side effects the revocation floor refuses a session that survived the row update",
+            "firstMessage": [
+              "AssertionError: expected { userId: 'member-1', \u2026(3) } to be null",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-controls.test.ts:244:48",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-controls.test.ts",
+            "fullName": "the revocation floor uses the database clock writes the floor from the database clock, so a drifted host neither locks the owner out nor spares a session",
+            "firstMessage": [
+              "AssertionError: expected NaN to be less than 10000",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-controls.test.ts:382:72",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-controls.test.ts",
+            "fullName": "stop all and the audit trail engages every control in one call and audits each change",
+            "firstMessage": [
+              "AssertionError: expected null to deeply equal Any<String>",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-controls.test.ts:564:37",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "real side effects revoke_sessions invalidates database and legacy sessions and sets the floor",
+        "real side effects the revocation floor refuses a session that survived the row update",
+        "the revocation floor uses the database clock writes the floor from the database clock, so a drifted host neither locks the owner out nor spares a session",
+        "stop all and the audit trail engages every control in one call and audits each change"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "c3c716aa4d4fd22517b30ffe7a3133dc222fab89e359dfd089d6a594e455582b",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:21:25Z"
+    },
+    {
+      "id": "M23",
+      "file": "src/lib/job-queue.ts",
+      "mutation": "processQueue ignores the queue stop",
+      "old": "  if (!gate.open) return [];",
+      "new": "  if (false) return [];",
+      "expected_test": "claims nothing while queues are stopped, and runs the same row once the stop is lifted",
+      "started_utc": "2026-12-04T22:21:25Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "0c5d3871e140a6443fad78af566af5fa00ad0450bcee2978237613066a6e001e",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M23.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 4.89,
+        "json": "mutant-M23.json",
+        "log": "mutant-M23.log",
+        "numTotalTests": 50,
+        "numPassedTests": 48,
+        "numFailedTests": 2,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-enforcement.test.ts",
+            "fullName": "worker dispatch (processQueue) claims nothing while queues are stopped, and runs the same row once the stop is lifted",
+            "firstMessage": [
+              "AssertionError: expected [ { \u2026(3) } ] to deeply equal []",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-enforcement.test.ts:590:21",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-enforcement.test.ts",
+            "fullName": "worker dispatch (processQueue) claims nothing while the emergency state cannot be read",
+            "firstMessage": [
+              "AssertionError: expected [ { \u2026(3) } ] to deeply equal []",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-enforcement.test.ts:618:21",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "worker dispatch (processQueue) claims nothing while queues are stopped, and runs the same row once the stop is lifted",
+        "worker dispatch (processQueue) claims nothing while the emergency state cannot be read"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "843909b8f44f785a893018ae5aec73a8f9d6021802a70d91a170b2d39888b7b6",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:21:30Z"
+    },
+    {
+      "id": "M25",
+      "file": "src/lib/job-queue.ts",
+      "mutation": "processQueue GPU filter removed",
+      "old": "  const jobs = gate.gpuOpen ? candidates : candidates.filter((job) => !isGpuJobType(job.jobType));",
+      "new": "  const jobs = candidates;",
+      "expected_test": "leaves GPU-class work queued while GPU jobs are stopped and runs ordinary work",
+      "started_utc": "2026-12-04T22:21:30Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "70f14e1b0e6c32b8e09533a3a66f926d091ca69c5699ce54acb2c6e8f3240687",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M25.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 5.08,
+        "json": "mutant-M25.json",
+        "log": "mutant-M25.log",
+        "numTotalTests": 50,
+        "numPassedTests": 49,
+        "numFailedTests": 1,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-enforcement.test.ts",
+            "fullName": "worker dispatch (processQueue) leaves GPU-class work queued while GPU jobs are stopped and runs ordinary work",
+            "firstMessage": [
+              "AssertionError: expected [ 'gpu.render', 'agentos.run' ] to deeply equal [ 'agentos.run' ]",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-enforcement.test.ts:640:21",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "worker dispatch (processQueue) leaves GPU-class work queued while GPU jobs are stopped and runs ordinary work"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "843909b8f44f785a893018ae5aec73a8f9d6021802a70d91a170b2d39888b7b6",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:21:35Z"
+    },
+    {
+      "id": "M29",
+      "file": "src/lib/ai-router/router.ts",
+      "mutation": "router treats an unknown state as all clear",
+      "old": "    if (!state) return; // no fresh read: keep the last posture (fail closed by default)",
+      "new": "    if (!state) { this.emergencyPaidCeiling = false; this.emergencyGlobalStop = false; return; }",
+      "expected_test": "keeps the paid ceiling closed and the last stop posture until a read succeeds",
+      "started_utc": "2026-12-04T22:21:35Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "3dd903fdd0e7dab588b9aaa09341ff4c2dfb5001800b096dbf32172796f18138",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M29.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 4.99,
+        "json": "mutant-M29.json",
+        "log": "mutant-M29.log",
+        "numTotalTests": 50,
+        "numPassedTests": 49,
+        "numFailedTests": 1,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-enforcement.test.ts",
+            "fullName": "router posture without a fresh state read keeps the paid ceiling closed and the last stop posture until a read succeeds",
+            "firstMessage": [
+              "AssertionError: expected function to throw an error, but it didn't",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-enforcement.test.ts:665:7",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "router posture without a fresh state read keeps the paid ceiling closed and the last stop posture until a read succeeds"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "380da6d946635abaf80d947c13f1068aca31f6b8c55a95e7fbba8d01eae0a934",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:21:40Z"
+    },
+    {
+      "id": "M33b",
+      "file": "src/lib/governance/emergency.ts",
+      "mutation": "stop-all lift without a reason is accepted (bulk-path check removed)",
+      "old": "  if (!enabled && reason.length < MIN_LIFT_REASON_LENGTH) {\n    throw new EmergencyControlError(\n      400,\n      'REASON_REQUIRED',\n      `Lifting emergency controls requires a reason of at least ${MIN_LIFT_REASON_LENGTH} characters.`,\n    );\n  }\n",
+      "new": "",
+      "expected_test": "refuses to lift every control without a reason, and writes nothing",
+      "started_utc": "2026-12-04T22:21:40Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "0c595998a02f2a6e4499970fcde87cc366985f1a9c777be99458e1527df6594c",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M33b.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 5.59,
+        "json": "mutant-M33b.json",
+        "log": "mutant-M33b.log",
+        "numTotalTests": 50,
+        "numPassedTests": 49,
+        "numFailedTests": 1,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-controls.test.ts",
+            "fullName": "stop all and the audit trail refuses to lift every control without a reason, and writes nothing",
+            "firstMessage": [
+              "Error: expected EmergencyControlError: Lifting \"Revoke Al\u2026 { \u2026(2) } to match object { status: 400, \u2026(2) }",
+              "(1 matching property omitted from actual)",
+              "    at _Assertion.__VITEST_REJECTS__ (file:///tmp/wp1-pass2/workspace/node_modules/@vitest/expect/dist/index.js:1747:17)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "stop all and the audit trail refuses to lift every control without a reason, and writes nothing"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "1ef8e6538ea5c1566d2c0e2703aacb8cdd6204290b40caec2899aa3de70fc1d6",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:21:45Z"
+    },
+    {
+      "id": "M40",
+      "file": "src/lib/api-gateway.ts",
+      "mutation": "gateway ignores the API-key block",
+      "old": "  if (await apiKeyBlockReason()) {\n    return null;\n  }\n",
+      "new": "",
+      "expected_test": "the gateway and the principal resolver refuse a valid key while keys are blocked",
+      "started_utc": "2026-12-04T22:21:45Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "79f56d3dc0db1edf47351328166172163821d595199786dd9486231fd41e9ae0",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M40.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 5.9,
+        "json": "mutant-M40.json",
+        "log": "mutant-M40.log",
+        "numTotalTests": 50,
+        "numPassedTests": 48,
+        "numFailedTests": 2,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-enforcement.test.ts",
+            "fullName": "API-key block at every entry point the gateway and the principal resolver refuse a valid key while keys are blocked",
+            "firstMessage": [
+              "AssertionError: expected { \u2026(6) } to be null",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-enforcement.test.ts:751:44",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-enforcement.test.ts",
+            "fullName": "API-key block at every entry point the gateway and the principal resolver refuse every key while the emergency state cannot be read",
+            "firstMessage": [
+              "AssertionError: expected { \u2026(6) } to be null",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-enforcement.test.ts:781:44",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "API-key block at every entry point the gateway and the principal resolver refuse a valid key while keys are blocked",
+        "API-key block at every entry point the gateway and the principal resolver refuse every key while the emergency state cannot be read"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "df669ac15c9a47dceaab8d8bfe322a791a211581eb6e781d682bd083d427eec0",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:21:51Z"
+    },
+    {
+      "id": "M41",
+      "file": "src/lib/platform/principal.ts",
+      "mutation": "principal resolver ignores the API-key block",
+      "old": "    const blocked = await apiKeyBlockReason();\n    if (blocked) {",
+      "new": "    await apiKeyBlockReason();\n    if (false) {",
+      "expected_test": "the gateway and the principal resolver refuse a valid key while keys are blocked",
+      "started_utc": "2026-12-04T22:21:51Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "17bd2f69254da697763162c471f0c2afe5365adad647c08d9f60d8c8afde6175",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M41.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 4.85,
+        "json": "mutant-M41.json",
+        "log": "mutant-M41.log",
+        "numTotalTests": 50,
+        "numPassedTests": 48,
+        "numFailedTests": 2,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-enforcement.test.ts",
+            "fullName": "API-key block at every entry point the gateway and the principal resolver refuse a valid key while keys are blocked",
+            "firstMessage": [
+              "AssertionError: expected { kind: 'api-key', \u2026(10) } to be null",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-enforcement.test.ts:752:56",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          },
+          {
+            "file": "__tests__/security/emergency-enforcement.test.ts",
+            "fullName": "API-key block at every entry point the gateway and the principal resolver refuse every key while the emergency state cannot be read",
+            "firstMessage": [
+              "AssertionError: expected { kind: 'api-key', \u2026(10) } to be null",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-enforcement.test.ts:782:56",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "API-key block at every entry point the gateway and the principal resolver refuse a valid key while keys are blocked",
+        "API-key block at every entry point the gateway and the principal resolver refuse every key while the emergency state cannot be read"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "abc3f24975c9830eb62a9fe35cb544926027a24c8d37df800be4cac3d073dee3",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:21:56Z"
+    },
+    {
+      "id": "M49",
+      "file": "src/lib/self-healing/index.ts",
+      "mutation": "self-healing ignores an unreadable state",
+      "old": "      emergency.source === 'unavailable' ||\n",
+      "new": "",
+      "expected_test": "recovers nothing while the emergency state cannot be read",
+      "started_utc": "2026-12-04T22:21:56Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "b8dee066688a926061f6fc0934807b854e1766acda977028311870bdf48f72aa",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M49.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 4.88,
+        "json": "mutant-M49.json",
+        "log": "mutant-M49.log",
+        "numTotalTests": 50,
+        "numPassedTests": 49,
+        "numFailedTests": 1,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-enforcement.test.ts",
+            "fullName": "unattended self-healing pause recovers nothing while the emergency state cannot be read",
+            "firstMessage": [
+              "AssertionError: expected [ { \u2026(11) } ] to deeply equal []",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-enforcement.test.ts:811:51",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "unattended self-healing pause recovers nothing while the emergency state cannot be read"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "546b87fc0da2edb602ebd290b325eb5e94d5f23214943034f67fae09fc145c90",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:22:01Z"
+    },
+    {
+      "id": "M50",
+      "file": "src/lib/self-healing/index.ts",
+      "mutation": "self-healing ignores a global stop",
+      "old": "      emergency.globalStop ||\n",
+      "new": "",
+      "expected_test": "recovers nothing while a global stop is the only control engaged",
+      "started_utc": "2026-12-04T22:22:01Z",
+      "pattern_occurrences": 1,
+      "mutated_sha256": "f64b21e961daf5cba0bce9a0a7a4786140f1249d91321d0657bf6118dbf17f84",
+      "targeted_run": {
+        "command": "node node_modules/vitest/vitest.mjs run __tests__/security/emergency-state-loader.test.ts __tests__/security/emergency-enforcement.test.ts __tests__/security/emergency-controls.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/wp1-pass2/mutant-M50.json",
+        "cwd": "/tmp/wp1-pass2/workspace",
+        "exit_code": 1,
+        "duration_s": 5.19,
+        "json": "mutant-M50.json",
+        "log": "mutant-M50.log",
+        "numTotalTests": 50,
+        "numPassedTests": 49,
+        "numFailedTests": 1,
+        "numPendingTests": 0,
+        "success": false,
+        "failed": [
+          {
+            "file": "__tests__/security/emergency-enforcement.test.ts",
+            "fullName": "unattended self-healing pause recovers nothing while a global stop is the only control engaged",
+            "firstMessage": [
+              "AssertionError: expected [ { \u2026(11) } ] to deeply equal []",
+              "    at /tmp/wp1-pass2/workspace/__tests__/security/emergency-enforcement.test.ts:827:52",
+              "    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)"
+            ]
+          }
+        ]
+      },
+      "status": "KILLED",
+      "killed_by": [
+        "unattended self-healing pause recovers nothing while a global stop is the only control engaged"
+      ],
+      "expected_test_failed": true,
+      "restored_sha256": "546b87fc0da2edb602ebd290b325eb5e94d5f23214943034f67fae09fc145c90",
+      "restore_matches_pristine": true,
+      "finished_utc": "2026-12-04T22:22:06Z"
+    }
+  ],
+  "finished_utc": "2026-12-04T22:22:06Z",
+  "final_sha256": {
+    "src/lib/governance/emergency-state.ts": "c3c716aa4d4fd22517b30ffe7a3133dc222fab89e359dfd089d6a594e455582b",
+    "src/lib/job-queue.ts": "843909b8f44f785a893018ae5aec73a8f9d6021802a70d91a170b2d39888b7b6",
+    "src/lib/ai-router/router.ts": "380da6d946635abaf80d947c13f1068aca31f6b8c55a95e7fbba8d01eae0a934",
+    "src/lib/governance/emergency.ts": "1ef8e6538ea5c1566d2c0e2703aacb8cdd6204290b40caec2899aa3de70fc1d6",
+    "src/lib/api-gateway.ts": "df669ac15c9a47dceaab8d8bfe322a791a211581eb6e781d682bd083d427eec0",
+    "src/lib/platform/principal.ts": "abc3f24975c9830eb62a9fe35cb544926027a24c8d37df800be4cac3d073dee3",
+    "src/lib/self-healing/index.ts": "546b87fc0da2edb602ebd290b325eb5e94d5f23214943034f67fae09fc145c90"
+  },
+  "all_targets_pristine": true
+}

@@ -52,7 +52,12 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Run bun audit
-        run: bun audit --audit-level=critical 2>&1 | tee audit-results.txt
+        # The audit's own exit status decides this job. The previous form,
+        # `bun audit --audit-level=critical 2>&1 | tee audit-results.txt`, gave
+        # the step tee's status, so a critical advisory left the job green.
+        # scripts/ci-bun-audit.sh is unit-tested with a stub `bun` that exits
+        # non-zero.
+        run: bash scripts/ci-bun-audit.sh
 
       - name: Publish audit results
         if: always()
@@ -60,5 +65,7 @@ jobs:
         with:
           name: dependency-audit
           path: audit-results.txt
-          if-no-files-found: ignore
+          # The script always writes the report when it runs; `warn` makes a
+          # missing report visible instead of silent.
+          if-no-files-found: warn
           retention-days: 14

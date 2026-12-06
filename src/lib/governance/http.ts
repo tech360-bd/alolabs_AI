@@ -334,6 +334,33 @@ export async function emergencyMutationResponse(
   return decision.allowed ? null : emergencyHttpResponse(decision, options.requestId);
 }
 
+/**
+ * Thrown form of the gate, for call sites that cannot return a response:
+ * library functions and service-layer chokepoints (for example `startCall`,
+ * which every voice route reaches). Route wrappers map it back to the canonical
+ * 503 with `emergencyHttpResponse(error.decision)`; nothing that catches a bare
+ * `Error` can mistake it for an ordinary failure, because it carries its own
+ * `status` and `code`.
+ */
+export class EmergencyStopError extends Error {
+  readonly status = 503;
+  readonly code = 'emergency_stop';
+
+  constructor(readonly decision: EmergencyHttpDecision) {
+    super(decision.reason);
+    this.name = 'EmergencyStopError';
+  }
+}
+
+/** Throw `EmergencyStopError` when the emergency controls refuse the action. */
+export async function assertHttpEmergency(
+  method: string,
+  kind: EmergencyHttpKind = 'mutating',
+): Promise<void> {
+  const decision = await evaluateHttpEmergency(method, kind);
+  if (!decision.allowed) throw new EmergencyStopError(decision);
+}
+
 /** Read an approval id from the `x-approval-id` header, falling back to the body. */
 export function approvalIdFromRequest(request: Request, body?: unknown): string | null {
   const header = request.headers.get('x-approval-id');

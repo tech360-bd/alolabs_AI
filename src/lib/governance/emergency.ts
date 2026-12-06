@@ -24,8 +24,10 @@
  * channels) and reads the state through `./emergency-state`.
  */
 
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { db } from '@/lib/db';
 import { writeAuditEvent } from '@/lib/audit-events';
+import { databaseNowMs } from './database-time';
 import { SESSION_KEY_PREFIX } from '@/lib/session-token';
 import {
   SESSION_REVOCATION_KEY,
@@ -38,6 +40,12 @@ export const EMERGENCY_OWNER_ROLE = 'super_admin';
 
 /** Minimum length of the reason required to lift a control. */
 export const MIN_LIFT_REASON_LENGTH = 8;
+
+/**
+ * The database client a control change runs on: the shared client, or a
+ * transaction client when several controls must commit or roll back together.
+ */
+type EmergencyDbClient = PrismaClient | Prisma.TransactionClient;
 
 const USER_SESSIONS_INDEX_PREFIX = 'user:sessions:';
 
@@ -203,6 +211,7 @@ function normaliseReason(reason: unknown): string {
 }
 
 async function persistFlags(
+  client: EmergencyDbClient,
   definition: EmergencyControlDefinition,
   enabled: boolean,
   actor: EmergencyActor,
@@ -222,18 +231,18 @@ async function persistFlags(
   });
   // Both key namespaces are written so neither console can show a state the
   // loader disagrees with. The loader ORs the two, so lifting must clear both.
-  await db.settings.upsert({
+  await client.settings.upsert({
     where: { key: definition.key },
     update: { value: canonical, type: 'json', updatedAt: at },
     create: { key: definition.key, value: canonical, type: 'json' },
   });
-  await db.settings.upsert({
+  await client.settings.upsert({
     where: { key: definition.legacyKey },
     update: { value: legacy, type: 'json', updatedAt: at },
     create: { key: definition.legacyKey, value: legacy, type: 'json' },
   });
   // The emergency panel lists activity from `ServerLog`; keep that feed working.
-  await db.serverLog.create({
+  await client.serverLog.create({
     data: {
       level: enabled ? 'error' : 'info',
       message: `emergency: ${definition.key} ${enabled ? 'ACTIVATED' : 'DEACTIVATED'}`,
@@ -247,11 +256,32 @@ async function persistFlags(
   });
 }
 
-async function revokeAllSessions(actor: EmergencyActor, at: Date): Promise<Record<string, number>> {
+async function revokeAllSessions(
+  client: EmergencyDbClient,
+  actor: EmergencyActor,
+  at: Date,
+): Promise<Record<string, number>> {
   // Floor first: every process starts rejecting sessions issued at or before
   // this instant immediately, before the row updates land.
-  const floor = at.toISOString();
-  await db.settings.upsert({
+  //
+  // The instant comes from the database clock, not from this process, and
+  // `createSessionToken` stamps every new session with the same clock, so the
+  // two sides of the comparison in `verifySessionToken` cannot disagree because
+  // two hosts do. Reading the clock is the first thing that happens: if it
+  // cannot be read, nothing has been written and the control change fails as a
+  // whole rather than revoking against a floor nobody can trust.
+  let floorMs: number;
+  try {
+    floorMs = await databaseNowMs(client);
+  } catch (error) {
+    throw new EmergencyControlError(
+      500,
+      'DATABASE_CLOCK_UNAVAILABLE',
+      `${error instanceof Error ? error.message : 'The database clock could not be read.'} Sessions were not revoked.`,
+    );
+  }
+  const floor = new Date(floorMs).toISOString();
+  await client.settings.upsert({
     where: { key: SESSION_REVOCATION_KEY },
     update: {
       value: JSON.stringify({ revokedAt: floor, revokedBy: actor.userId }),
@@ -264,12 +294,12 @@ async function revokeAllSessions(actor: EmergencyActor, at: Date): Promise<Recor
       type: 'json',
     },
   });
-  const sessions = await db.session.updateMany({
+  const sessions = await client.session.updateMany({
     where: { revokedAt: null },
     data: { revokedAt: at },
   });
-  const legacy = await db.settings.deleteMany({ where: { key: { startsWith: SESSION_KEY_PREFIX } } });
-  const indexes = await db.settings.deleteMany({ where: { key: { startsWith: USER_SESSIONS_INDEX_PREFIX } } });
+  const legacy = await client.settings.deleteMany({ where: { key: { startsWith: SESSION_KEY_PREFIX } } });
+  const indexes = await client.settings.deleteMany({ where: { key: { startsWith: USER_SESSIONS_INDEX_PREFIX } } });
   return {
     sessionsRevoked: sessions.count,
     legacySessionRowsRemoved: legacy.count,
@@ -278,6 +308,7 @@ async function revokeAllSessions(actor: EmergencyActor, at: Date): Promise<Recor
 }
 
 async function cancelQueueWork(
+  client: EmergencyDbClient,
   control: EmergencyControlId,
   gpuOnly: boolean,
   at: Date,
@@ -294,43 +325,44 @@ async function cancelQueueWork(
   };
 
   if (!gpuOnly) {
-    const cancelled = await db.queueItem.updateMany({ where: active, data });
+    const cancelled = await client.queueItem.updateMany({ where: active, data });
     return { queueItemsCancelled: cancelled.count };
   }
 
-  const candidates = await db.queueItem.findMany({ where: active, select: { id: true, jobType: true } });
+  const candidates = await client.queueItem.findMany({ where: active, select: { id: true, jobType: true } });
   const ids = candidates.filter((item) => isGpuJobType(item.jobType)).map((item) => item.id);
   if (ids.length === 0) return { queueItemsCancelled: 0 };
-  const cancelled = await db.queueItem.updateMany({
+  const cancelled = await client.queueItem.updateMany({
     where: { id: { in: ids }, status: { in: activeStatuses } },
     data,
   });
   return { queueItemsCancelled: cancelled.count };
 }
 
-async function countKeysBlocked(): Promise<Record<string, number>> {
+async function countKeysBlocked(client: EmergencyDbClient): Promise<Record<string, number>> {
   const [companyKeys, platformKeys] = await Promise.all([
-    db.companyApiKey.count({ where: { isActive: true } }),
-    db.aiApiKey.count({ where: { isActive: true, revokedAt: null } }),
+    client.companyApiKey.count({ where: { isActive: true } }),
+    client.aiApiKey.count({ where: { isActive: true, revokedAt: null } }),
   ]);
   return { companyKeysBlocked: companyKeys, platformKeysBlocked: platformKeys };
 }
 
 async function applyActivationEffects(
+  client: EmergencyDbClient,
   definition: EmergencyControlDefinition,
   actor: EmergencyActor,
   at: Date,
 ): Promise<Record<string, number | string | boolean>> {
   switch (definition.id) {
     case 'revoke_sessions':
-      return revokeAllSessions(actor, at);
+      return revokeAllSessions(client, actor, at);
     case 'global_stop':
     case 'stop_queues':
-      return cancelQueueWork(definition.id, false, at);
+      return cancelQueueWork(client, definition.id, false, at);
     case 'stop_gpu':
-      return cancelQueueWork(definition.id, true, at);
+      return cancelQueueWork(client, definition.id, true, at);
     case 'block_apikeys':
-      return countKeysBlocked();
+      return countKeysBlocked(client);
     default:
       return {};
   }
@@ -346,12 +378,22 @@ export interface SetEmergencyControlInput {
 }
 
 /**
- * Engage or lift one emergency control.
+ * Engage or lift one emergency control on the given client.
+ *
+ * Every write — the intent event, both flag rows, the activity log, the side
+ * effects and the outcome event — goes through `client`, so the caller decides
+ * the unit of work: one control on the shared client, or every control inside a
+ * transaction. The state cache is deliberately NOT reset here: the caller does
+ * that once the change is durable, so no reader can cache a state that has not
+ * committed yet.
  *
  * Throws `EmergencyControlError` (400/403) for an unknown control, a non-owner
  * actor, or a lift without a reason. Nothing is written in those cases.
  */
-export async function setEmergencyControl(input: SetEmergencyControlInput): Promise<EmergencyChangeResult> {
+async function applyEmergencyControl(
+  client: EmergencyDbClient,
+  input: SetEmergencyControlInput,
+): Promise<EmergencyChangeResult> {
   const definition = resolveEmergencyControl(input.control);
   if (!definition) {
     throw new EmergencyControlError(400, 'UNKNOWN_CONTROL', `Unknown emergency control "${String(input.control)}".`);
@@ -374,6 +416,7 @@ export async function setEmergencyControl(input: SetEmergencyControlInput): Prom
   // not happen. This is the one place in the platform where an audit failure is
   // not swallowed.
   await writeAuditEvent({
+    client,
     actorUserId: input.actor.userId,
     action: enabled ? 'emergency.activate' : 'emergency.lift',
     resource: 'emergency-control',
@@ -389,15 +432,13 @@ export async function setEmergencyControl(input: SetEmergencyControlInput): Prom
     },
   });
 
-  await persistFlags(definition, enabled, input.actor, reason, at);
-  const effects = enabled ? await applyActivationEffects(definition, input.actor, at) : {};
-
-  // This process sees the change at once; others within the loader's TTL.
-  resetGovernanceStateCache();
+  await persistFlags(client, definition, enabled, input.actor, reason, at);
+  const effects = enabled ? await applyActivationEffects(client, definition, input.actor, at) : {};
 
   // Outcome record (counts). Best effort: the control is already engaged and
   // the intent event is already durable.
   await writeAuditEvent({
+    client,
     actorUserId: input.actor.userId,
     action: 'emergency.effects',
     resource: 'emergency-control',
@@ -417,10 +458,39 @@ export async function setEmergencyControl(input: SetEmergencyControlInput): Prom
 }
 
 /**
+ * Engage or lift one emergency control.
+ *
+ * One transaction, like the bulk path: the intent event, both flag rows, the
+ * activity row and the side effects commit together or not at all. Without it a
+ * failed side effect — a queue sweep that times out, a session revocation whose
+ * floor cannot be read — left the flag engaged and the effect undone, with the
+ * caller told only that the request failed.
+ *
+ * Throws `EmergencyControlError` (400/403) for an unknown control, a non-owner
+ * actor, or a lift without a reason. Nothing is written in those cases.
+ */
+export async function setEmergencyControl(input: SetEmergencyControlInput): Promise<EmergencyChangeResult> {
+  const result = await db.$transaction(
+    (tx) => applyEmergencyControl(tx, input),
+    { maxWait: 10_000, timeout: 30_000 },
+  );
+  // This process sees the change at once; others within the loader's TTL.
+  resetGovernanceStateCache();
+  return result;
+}
+
+/**
  * Engage or lift every control ("stop all" / "clear all").
  *
  * Activation follows `EMERGENCY_CONTROLS` order (global stop first); lifting
  * runs in reverse (global stop last).
+ *
+ * All eight changes are one transaction. A sequential loop could fail halfway —
+ * for example after the global stop is written but before sessions are revoked —
+ * and leave the platform in a state the owner never asked for, with the console
+ * showing some controls on and others off. Now either every control and every
+ * side effect commits, or none of them does and the caller's request fails with
+ * the reason.
  */
 export async function setAllEmergencyControls(input: {
   enabled: boolean;
@@ -441,11 +511,23 @@ export async function setAllEmergencyControls(input: {
   }
 
   const ordered = enabled ? EMERGENCY_CONTROLS : [...EMERGENCY_CONTROLS].reverse();
-  const results: EmergencyChangeResult[] = [];
-  for (const definition of ordered) {
-    results.push(
-      await setEmergencyControl({ control: definition.id, enabled, reason, actor: input.actor }),
-    );
-  }
+  const results = await db.$transaction(
+    async (tx) => {
+      const applied: EmergencyChangeResult[] = [];
+      for (const definition of ordered) {
+        applied.push(
+          await applyEmergencyControl(tx, { control: definition.id, enabled, reason, actor: input.actor }),
+        );
+      }
+      return applied;
+    },
+    // Eight controls, each with an audit pair, two flag rows, an activity row
+    // and possibly a session or queue sweep: well inside the default 5 s, but
+    // a large session table on a cold connection should not abort a stop.
+    { maxWait: 10_000, timeout: 30_000 },
+  );
+
+  // Only now is the state durable, so only now may readers see it.
+  resetGovernanceStateCache();
   return results;
 }

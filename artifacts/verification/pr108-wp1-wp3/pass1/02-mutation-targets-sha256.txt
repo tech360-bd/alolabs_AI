@@ -1,0 +1,14 @@
+# sha256 of the seven mutation targets, captured before Pass 2 (cwd /home/user/alolabs_AI, 2026-12-04T22:13:27Z)
+c3c716aa4d4fd22517b30ffe7a3133dc222fab89e359dfd089d6a594e455582b  src/lib/governance/emergency-state.ts
+1ef8e6538ea5c1566d2c0e2703aacb8cdd6204290b40caec2899aa3de70fc1d6  src/lib/governance/emergency.ts
+843909b8f44f785a893018ae5aec73a8f9d6021802a70d91a170b2d39888b7b6  src/lib/job-queue.ts
+380da6d946635abaf80d947c13f1068aca31f6b8c55a95e7fbba8d01eae0a934  src/lib/ai-router/router.ts
+df669ac15c9a47dceaab8d8bfe322a791a211581eb6e781d682bd083d427eec0  src/lib/api-gateway.ts
+abc3f24975c9830eb62a9fe35cb544926027a24c8d37df800be4cac3d073dee3  src/lib/platform/principal.ts
+546b87fc0da2edb602ebd290b325eb5e94d5f23214943034f67fae09fc145c90  src/lib/self-healing/index.ts
+exit=0
+# regression suites that hold the survivor tests
+6ae60bff13c0e8fde900296216d5b0c6f882ee8feb0912fd5adf44253fc3f118  __tests__/security/emergency-state-loader.test.ts
+ca270f44443e56816141a4eb0e6afa6f3ed6d8f0443733ecd810c9b2cead136c  __tests__/security/emergency-enforcement.test.ts
+8d45cb7c07679f5b5643fd3f5302d3e296f9f28f7979b6355f0df516b5467129  __tests__/security/emergency-controls.test.ts
+exit=0

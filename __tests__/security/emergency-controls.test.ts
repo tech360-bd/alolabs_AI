@@ -40,6 +40,9 @@ import {
   loadGovernanceState,
   resetGovernanceStateCache,
 } from '@/lib/governance/emergency-state';
+// Imported statically so the spy below replaces the very module instance the
+// control service calls, not a fresh one created after `createRealDb()`.
+import * as databaseTime from '@/lib/governance/database-time';
 import { evaluateGovernance } from '@/lib/governance/engine';
 import { decideAgentAction } from '@/lib/governance/autonomy';
 import type { GovernanceRequest } from '@/lib/governance/types';
@@ -341,6 +344,159 @@ describe('real side effects', () => {
   });
 });
 
+describe('the revocation floor uses the database clock', () => {
+  // F-10: the floor and every session's `createdAt` must come from one clock.
+  // When they did not, the answer depended on how far the application host had
+  // drifted from the database: a host that ran fast wrote a floor in the future
+  // and locked everyone out, a host that ran slow left live sessions standing.
+
+  it('stamps a new session with the database clock, not the application clock', async () => {
+    const realNow = Date.now();
+
+    // Move the application clock an hour ahead. Only `Date` is faked, so the
+    // database still reports the real time.
+    vi.useFakeTimers({ now: realNow + 3_600_000, toFake: ['Date'] });
+    try {
+      const token = await createSessionToken(memberId);
+      const row = await db.session.findFirstOrThrow({ where: { userId: memberId } });
+
+      expect(Math.abs(row.createdAt.getTime() - realNow)).toBeLessThan(10_000);
+      // Expiry and idle tracking stay on the application clock, which is what
+      // verifies them.
+      expect(row.lastUsedAt.getTime()).toBeGreaterThan(realNow + 3_000_000);
+      expect(await verifySessionToken(token)).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('writes the floor from the database clock, so a drifted host neither locks the owner out nor spares a session', async () => {
+    const realNow = Date.now();
+    const before = await createSessionToken(memberId);
+
+    // The application host is an hour behind the database.
+    vi.useFakeTimers({ now: realNow - 3_600_000, toFake: ['Date'] });
+    try {
+      await setEmergencyControl({ control: 'revoke_sessions', enabled: true, actor: OWNER });
+      const state = await loadGovernanceState({ refresh: true });
+      expect(Math.abs(Date.parse(state.sessionsRevokedAt!) - realNow)).toBeLessThan(10_000);
+
+      // The session issued before the revocation is refused…
+      expect(await verifySessionToken(before)).toBeNull();
+      // …and one issued after it is accepted, although the application clock
+      // says it was created an hour before the floor.
+      const after = await createSessionToken(memberId);
+      expect(await verifySessionToken(after)).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses to revoke sessions when the database clock cannot be read, and writes nothing', async () => {
+    const token = await createSessionToken(memberId);
+    // `db` is a lazy proxy, so the clock read is stubbed on the module that
+    // owns it rather than on a client method.
+    const clock = vi.spyOn(databaseTime, 'databaseNowMs').mockRejectedValue(new Error('clock unavailable'));
+    try {
+      await expect(
+        setEmergencyControl({ control: 'revoke_sessions', enabled: true, actor: OWNER }),
+      ).rejects.toMatchObject({ status: 500, code: 'DATABASE_CLOCK_UNAVAILABLE' });
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(await db.settings.count({ where: { key: { startsWith: 'emergency' } } })).toBe(0);
+    expect(await db.auditEvent.count()).toBe(0);
+    expect(await verifySessionToken(token)).not.toBeNull();
+  });
+});
+
+describe('stop all is one transaction', () => {
+  // F-09: the eight changes used to be a sequential loop. A failure on any one
+  // of them left the platform in a state nobody asked for — for example the
+  // global stop engaged and the sessions still valid — while the console showed
+  // some controls on and others off.
+
+  it('rolls back every control when one of them fails part-way through', async () => {
+    const token = await createSessionToken(memberId);
+    const logsBefore = await db.serverLog.count({ where: { message: { contains: 'emergency:' } } });
+
+    // A real database-level failure on the third control: the activity-log row
+    // for `block_apikeys` aborts.
+    await db.$executeRawUnsafe(`
+      CREATE TRIGGER inject_emergency_failure
+      BEFORE INSERT ON ServerLog
+      WHEN NEW.message LIKE '%emergency_block_apikeys%'
+      BEGIN
+        SELECT RAISE(ABORT, 'injected failure');
+      END
+    `);
+    try {
+      // Prisma reports the aborted insert as a constraint violation on the
+      // activity-log write of the third control.
+      await expect(setAllEmergencyControls({ enabled: true, actor: OWNER })).rejects.toThrow(/serverLog\.create/);
+    } finally {
+      await db.$executeRawUnsafe('DROP TRIGGER IF EXISTS inject_emergency_failure');
+    }
+
+    // Nothing was committed: no flag, no audit event, no new activity row, and
+    // the session revocation that would have come later did not happen.
+    expect(await db.settings.count({ where: { key: { startsWith: 'emergency' } } })).toBe(0);
+    expect(await db.auditEvent.count()).toBe(0);
+    expect(await db.serverLog.count({ where: { message: { contains: 'emergency:' } } })).toBe(logsBefore);
+    expect(await verifySessionToken(token)).not.toBeNull();
+
+    const state = await loadGovernanceState({ refresh: true });
+    expect(state).toMatchObject({
+      globalStop: false,
+      readOnly: false,
+      paidDisabled: false,
+      externalCommsStopped: false,
+      queuesStopped: false,
+      apiKeysBlocked: false,
+      gpuJobsStopped: false,
+      sessionsRevokedAt: null,
+      source: 'database',
+    });
+
+    // With the trigger gone the same call succeeds, so the failure was the
+    // injected one and not a permanent defect.
+    const results = await setAllEmergencyControls({ enabled: true, actor: OWNER });
+    expect(results).toHaveLength(EMERGENCY_CONTROLS.length);
+    expect((await loadGovernanceState({ refresh: true })).globalStop).toBe(true);
+  });
+
+  it('rolls back the controls that already finished when the last one fails', async () => {
+    // The failure above happens on the third control. This one happens on the
+    // eighth and last: by then seven controls have each written two flag rows,
+    // an activity row and a pair of audit events. If any of those writes did
+    // not go through the transaction — an audit call that reached for the
+    // shared client, an activity row written outside — they would survive the
+    // rollback and the console would show a stop that the rest of the platform
+    // never sees.
+    const token = await createSessionToken(memberId);
+    const logsBefore = await db.serverLog.count({ where: { message: { contains: 'emergency:' } } });
+
+    const clock = vi.spyOn(databaseTime, 'databaseNowMs').mockRejectedValue(new Error('clock unavailable'));
+    try {
+      await expect(setAllEmergencyControls({ enabled: true, actor: OWNER })).rejects.toMatchObject({
+        status: 500,
+        code: 'DATABASE_CLOCK_UNAVAILABLE',
+      });
+    } finally {
+      clock.mockRestore();
+    }
+
+    expect(await db.settings.count({ where: { key: { startsWith: 'emergency' } } })).toBe(0);
+    expect(await db.auditEvent.count()).toBe(0);
+    expect(await db.serverLog.count({ where: { message: { contains: 'emergency:' } } })).toBe(logsBefore);
+    expect(await verifySessionToken(token)).not.toBeNull();
+
+    const state = await loadGovernanceState({ refresh: true });
+    expect(state).toMatchObject({ globalStop: false, readOnly: false, sessionsRevokedAt: null, source: 'database' });
+  });
+});
+
 describe('policy engine rules', () => {
   it('the API-key block applies to API-key credentials only', async () => {
     await setEmergencyControl({ control: 'block_apikeys', enabled: true, actor: OWNER });
@@ -438,6 +594,47 @@ describe('stop all and the audit trail', () => {
     const lifts = await db.auditEvent.findMany({ where: { action: 'emergency.lift' } });
     expect(lifts).toHaveLength(EMERGENCY_CONTROLS.length);
     expect(lifts.every((event) => JSON.parse(event.details).reason === reason)).toBe(true);
+  });
+
+  it('refuses to lift every control without a reason, and writes nothing', async () => {
+    await setAllEmergencyControls({ enabled: true, actor: OWNER });
+    const auditsBefore = await db.auditEvent.count();
+
+    // The bulk path validates before it touches the first control, so a missing
+    // or too-short reason can never leave the platform half-lifted. The message
+    // is the bulk one: this is the "stop all" console, not a single control.
+    await expect(setAllEmergencyControls({ enabled: false, actor: OWNER })).rejects.toMatchObject({
+      status: 400,
+      code: 'REASON_REQUIRED',
+      message: 'Lifting emergency controls requires a reason of at least 8 characters.',
+    });
+    await expect(
+      setAllEmergencyControls({ enabled: false, reason: 'ok', actor: OWNER }),
+    ).rejects.toMatchObject({ status: 400, code: 'REASON_REQUIRED' });
+    await expect(
+      setAllEmergencyControls({ enabled: false, reason: '        ', actor: OWNER }),
+    ).rejects.toMatchObject({ status: 400, code: 'REASON_REQUIRED' });
+
+    // Nothing was written: no lift audit event, and every control is still on.
+    expect(await db.auditEvent.count()).toBe(auditsBefore);
+    expect(await db.auditEvent.count({ where: { action: 'emergency.lift' } })).toBe(0);
+    const state = await loadGovernanceState({ refresh: true });
+    expect(state).toMatchObject({
+      globalStop: true,
+      readOnly: true,
+      paidDisabled: true,
+      externalCommsStopped: true,
+      queuesStopped: true,
+      apiKeysBlocked: true,
+      gpuJobsStopped: true,
+      source: 'database',
+    });
+
+    // A non-owner cannot lift them either, whatever reason they give.
+    await expect(
+      setAllEmergencyControls({ enabled: false, reason: 'Trying to undo the stop', actor: ADMIN }),
+    ).rejects.toMatchObject({ status: 403, code: 'EMERGENCY_OWNER_ONLY' });
+    expect((await loadGovernanceState({ refresh: true })).globalStop).toBe(true);
   });
 });
 

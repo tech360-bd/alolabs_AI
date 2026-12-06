@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // what the emergency-control state loader reads: no rows means no control is
 // engaged, and a rejected read means the scheduler must fail closed.
 const settingsFindMany = vi.hoisted(() => vi.fn());
+const auditEventCreate = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/db', () => ({
   db: {
     notification: {
@@ -11,6 +12,10 @@ vi.mock('@/lib/db', () => ({
     },
     settings: {
       findMany: settingsFindMany,
+    },
+    // Every job an emergency control refuses is recorded here.
+    auditEvent: {
+      create: auditEventCreate,
     },
   },
 }));
@@ -22,12 +27,15 @@ let runJob: typeof import('@/lib/cron-jobs').runJob;
 let startAll: typeof import('@/lib/cron-jobs').startAll;
 let stopAll: typeof import('@/lib/cron-jobs').stopAll;
 let parseCronToInterval: typeof import('@/lib/cron-jobs').parseCronToInterval;
+let MAINTENANCE_JOB_NAMES: typeof import('@/lib/cron-jobs').MAINTENANCE_JOB_NAMES;
 
 describe('Cron Jobs', () => {
   beforeEach(async () => {
     vi.useFakeTimers();
     settingsFindMany.mockReset();
     settingsFindMany.mockResolvedValue([]);
+    auditEventCreate.mockReset();
+    auditEventCreate.mockResolvedValue({ id: 'audit-1' });
     // Dynamic import to get fresh module state
     vi.resetModules();
     const mod = await import('@/lib/cron-jobs');
@@ -37,6 +45,7 @@ describe('Cron Jobs', () => {
     startAll = mod.startAll;
     stopAll = mod.stopAll;
     parseCronToInterval = mod.parseCronToInterval;
+    MAINTENANCE_JOB_NAMES = mod.MAINTENANCE_JOB_NAMES;
   });
 
   afterEach(() => {
@@ -242,6 +251,127 @@ describe('Cron Jobs', () => {
       settingsFindMany.mockResolvedValue([]);
       await vi.advanceTimersByTimeAsync(60_000);
       expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    // ─── Maintenance allowlist and the audit trail (F-11) ──────────────
+    // A stop freezes unattended work, not the maintenance an incident response
+    // depends on, and every refusal is recorded instead of vanishing.
+
+    it('records an audit event for every job an emergency stop refuses', async () => {
+      const handler = vi.fn();
+      scheduleJob('audited-job', '*/5 * * * *', handler);
+      settingsFindMany.mockResolvedValue([
+        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+      ]);
+
+      const result = await runJob('audited-job') as any;
+      expect(result.skipped).toBe('emergency');
+      expect(handler).not.toHaveBeenCalled();
+      expect(auditEventCreate).toHaveBeenCalledTimes(1);
+      const data = auditEventCreate.mock.calls[0][0].data;
+      expect(data.action).toBe('emergency.cron_skipped');
+      expect(data.resource).toBe('cron-job');
+      expect(data.resourceId).toBe('audited-job');
+      expect(JSON.parse(data.details)).toMatchObject({
+        job: 'audited-job',
+        trigger: 'manual',
+        reason: result.reason,
+      });
+    });
+
+    it('records an audit event when the state cannot be read', async () => {
+      scheduleJob('unreadable-audited-job', '*/5 * * * *', vi.fn());
+      settingsFindMany.mockRejectedValue(new Error('settings table unavailable'));
+
+      expect((await runJob('unreadable-audited-job') as any).skipped).toBe('emergency');
+      expect(auditEventCreate).toHaveBeenCalledTimes(1);
+      expect(auditEventCreate.mock.calls[0][0].data.action).toBe('emergency.cron_skipped');
+    });
+
+    it('keeps running the maintenance jobs during a global stop, a queue stop and an unreadable state', async () => {
+      const states: Array<() => void> = [
+        () => settingsFindMany.mockResolvedValue([
+          { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+        ]),
+        () => settingsFindMany.mockResolvedValue([
+          { key: 'emergency:stop_queues', value: 'true' },
+        ]),
+        () => settingsFindMany.mockRejectedValue(new Error('settings table unavailable')),
+      ];
+
+      for (const name of MAINTENANCE_JOB_NAMES) {
+        for (const engage of states) {
+          const handler = vi.fn().mockResolvedValue({ ok: true });
+          scheduleJob(name, '*/5 * * * *', handler);
+          engage();
+          const result = await runJob(name) as any;
+          expect(result.success, `${name} under ${engage}`).toBe(true);
+          expect(handler, `${name} under ${engage}`).toHaveBeenCalledTimes(1);
+          expect(auditEventCreate, `${name} under ${engage}`).not.toHaveBeenCalled();
+        }
+      }
+    });
+
+    it('treats discovery and unknown jobs as work, not maintenance', async () => {
+      settingsFindMany.mockResolvedValue([
+        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+      ]);
+      for (const name of ['weekly-model-discovery', 'some-new-job']) {
+        const handler = vi.fn();
+        scheduleJob(name, '*/5 * * * *', handler);
+        expect((await runJob(name) as any).skipped, name).toBe('emergency');
+        expect(handler, name).not.toHaveBeenCalled();
+      }
+      expect(auditEventCreate).toHaveBeenCalledTimes(2);
+    });
+
+    it('a failed audit write does not turn a skip into a run', async () => {
+      const handler = vi.fn();
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      scheduleJob('audit-failure-job', '*/5 * * * *', handler);
+      settingsFindMany.mockResolvedValue([
+        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+      ]);
+      auditEventCreate.mockRejectedValue(new Error('audit table unavailable'));
+
+      try {
+        const result = await runJob('audit-failure-job') as any;
+        expect(result.skipped).toBe('emergency');
+        expect(handler).not.toHaveBeenCalled();
+        expect(logged).toHaveBeenCalled();
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    it('the scheduler audits each refused tick', async () => {
+      const handler = vi.fn().mockResolvedValue(undefined);
+      scheduleJob('interval-audited-job', '* * * * *', handler);
+      settingsFindMany.mockResolvedValue([
+        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+      ]);
+      startAll();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(handler).not.toHaveBeenCalled();
+      expect(auditEventCreate).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(auditEventCreate.mock.calls[0][0].data.details)).toMatchObject({
+        job: 'interval-audited-job',
+        trigger: 'scheduled',
+      });
+    });
+
+    it('the scheduler keeps ticking maintenance jobs while a stop is engaged', async () => {
+      const handler = vi.fn().mockResolvedValue(undefined);
+      scheduleJob('health-check', '* * * * *', handler);
+      settingsFindMany.mockResolvedValue([
+        { key: 'emergency_global_stop', value: JSON.stringify({ enabled: true }) },
+      ]);
+      startAll();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(auditEventCreate).not.toHaveBeenCalled();
     });
   });
 

@@ -76,6 +76,21 @@ export async function httpsmsSendSms(
   input: { to: string; content: string },
 ): Promise<Awaited<ReturnType<typeof runConnectorOp<SmsSendResult>>>> {
   return runConnectorOp(httpsmsAdapter, ctx, 'sendSms', async () => {
+    // Emergency controls: an SMS is outbound communication. Loaded lazily so
+    // importing the connector barrel does not pull the governance graph into
+    // callers that never send. Refused inside `runConnectorOp`, so the caller
+    // gets the uniform `{ ok: false, error, httpStatus: 503 }` result.
+    const { assertHttpEmergency } = await import('@/lib/governance/http');
+    try {
+      await assertHttpEmergency('POST', 'outbound');
+    } catch (error) {
+      throw new IntegrationError(
+        'messaging.httpsms',
+        error instanceof Error ? error.message : 'External communication is suspended.',
+        503,
+      );
+    }
+
     const owner = ctx.credential.extras?.['ownerPhoneNumber'];
     if (!owner) {
       throw new IntegrationError('messaging.httpsms', 'credential.extras.ownerPhoneNumber is required');

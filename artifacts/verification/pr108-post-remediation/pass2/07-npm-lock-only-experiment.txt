@@ -1,0 +1,12 @@
+# 2026-12-05T05:49:44Z npm install --package-lock-only --ignore-scripts in a throwaway copy
+20dca3a02671009e2363c9fe2a3fdc31222c2f41643484fc6734e465b30644c2  package.json
+a100c1501fe5e603ddfc224c769a352517d127a9bddf318fc161ea7806940b4f  package-lock.json
+
+up to date in 930ms
+npm-install-package-lock-only exit=0
+--- diff (original -> regenerated) ---
+diff exit=0
+--- changed lines: 0 ---
+--- cross-spawn entries after regeneration ---
+  node_modules/cross-spawn 7.1.2 sha512-8BPK2r+sKWC8sDinR
+  root overrides: None

@@ -6133,7 +6133,7 @@ model TechnologyStudioReleaseCandidate {
   updatedAt        DateTime  @updatedAt
 
   @@unique([companyId, projectId, version])
-  @@index([companyId, projectId, createdAt])
+  @@index([companyId, projectId, createdAt], map: "TechStudioReleaseCandidate_company_project_createdAt_idx")
   @@index([status])
 }
 

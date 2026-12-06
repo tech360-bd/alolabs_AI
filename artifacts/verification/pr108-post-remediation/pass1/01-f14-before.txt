@@ -1,0 +1,66 @@
+# Pass 1 — before-state evidence, cwd /home/user/alolabs_AI, 2026-12-05T05:26:19Z
+
+## node scripts/check-lockfiles.mjs --verbose (before the fix)
+check-lockfiles: WARNING — 3 package(s) resolve only via bun:
+  - @alolabs/build-typecheck
+  - alo-queue-service
+  - alolabs-realtime-service
+check-lockfiles: WARNING — 6 package(s) resolve to different version sets
+  CI tests the bun tree; the Docker image ships the npm tree. Not blocking,
+  but the tested and shipped dependency graph is not identical.
+  - @emnapi/core: npm{1.11.1,2.0.0-beta.2} bun{2.0.0-beta.2}
+  - @emnapi/runtime: npm{1.11.1,1.11.3,2.0.0-beta.2} bun{1.11.3,2.0.0-beta.2}
+  - @emnapi/wasi-threads: npm{1.2.2,2.2.0} bun{2.2.0}
+  - @napi-rs/wasm-runtime: npm{1.1.4,1.2.6} bun{1.2.6}
+  - @tybys/wasm-util: npm{0.10.2,0.10.5} bun{0.10.5}
+  - typescript: npm{5.9.3} bun{5.9.3,7.0.2}
+check-lockfiles: OK — 91 declared dependencies resolve in both lockfiles (859 bun / 856 npm packages), 6 version-set divergence(s) reported above.
+exit=0
+
+## sha256 of manifests and lockfiles (before)
+20dca3a02671009e2363c9fe2a3fdc31222c2f41643484fc6734e465b30644c2  package.json
+e495eb91884cec062976e7bf7401941d7d10a9ac0feef2d2c90dc08e88707d9c  bun.lock
+a100c1501fe5e603ddfc224c769a352517d127a9bddf318fc161ea7806940b4f  package-lock.json
+960f6e44cf3085b8ad5eb9297ddf35f4544d11dc0be230bb08789ef75c760f54  scripts/check-lockfiles.mjs
+5424bb3c1f4ed0f744499e47380072643b0fdf4b9da92f581eb890ccc9c077eb  .github/workflows/security-scan.yml
+8dbe4c353d97caaeaea39725fcb51db0bae27ce87f343a9849aab964462bf2d4  .github/workflows/security.yml
+exit=0
+
+## npm ls typescript (npm tree)
+alolabs-agentos@1.0.0 /home/user/alolabs_AI
++-- @alolabs/build-typecheck@ -> ./scripts/typecheck
+| `-- typescript@7.0.2
++-- @prisma/client@6.19.2
+| `-- typescript@5.9.3 deduped
++-- eslint-config-next@16.4.6
+| +-- typescript-eslint@8.73.0
+| | +-- @typescript-eslint/eslint-plugin@8.73.0
+| | | +-- @typescript-eslint/type-utils@8.73.0
+| | | | `-- typescript@5.9.3 deduped
+| | | +-- ts-api-utils@2.5.0
+| | | | `-- typescript@5.9.3 deduped
+| | | `-- typescript@5.9.3 deduped
+| | +-- @typescript-eslint/parser@8.73.0
+| | | `-- typescript@5.9.3 deduped
+| | +-- @typescript-eslint/typescript-estree@8.73.0
+| | | +-- @typescript-eslint/project-service@8.73.0
+| | | | `-- typescript@5.9.3 deduped
+| | | +-- @typescript-eslint/tsconfig-utils@8.73.0
+| | | | `-- typescript@5.9.3 deduped
+| | | `-- typescript@5.9.3 deduped
+| | +-- @typescript-eslint/utils@8.73.0
+| | | `-- typescript@5.9.3 deduped
+| | `-- typescript@5.9.3 deduped
+| `-- typescript@5.9.3 deduped
++-- prisma@6.19.2
+| `-- typescript@5.9.3 deduped
+`-- typescript@5.9.3
+
+exit=0
+
+## npm ls cross-spawn
+alolabs-agentos@1.0.0 /home/user/alolabs_AI
+`-- eslint@9.39.5
+  `-- cross-spawn@7.1.2 overridden
+
+exit=0

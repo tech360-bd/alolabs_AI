@@ -1,0 +1,38 @@
+# Validators and the real audit step, 2026-12-05T05:54:25Z
+## node scripts/check-lockfiles.mjs --verbose
+check-lockfiles: NOTE — 5 package(s) differ only by copies nested under platform-constrained packages. Those copies are not installable on linux-x64 or linux-arm64, so they are in neither the tested nor the shipped tree.
+  - @emnapi/core: npm{1.11.1,2.0.0-beta.2} bun{2.0.0-beta.2} — excluded by node_modules/@tailwindcss/oxide-wasm32-wasi (cpu: wasm32)
+  - @emnapi/runtime: npm{1.11.1,1.11.3,2.0.0-beta.2} bun{1.11.3,2.0.0-beta.2} — excluded by node_modules/@tailwindcss/oxide-wasm32-wasi (cpu: wasm32)
+  - @emnapi/wasi-threads: npm{1.2.2,2.2.0} bun{2.2.0} — excluded by node_modules/@tailwindcss/oxide-wasm32-wasi (cpu: wasm32)
+  - @napi-rs/wasm-runtime: npm{1.1.4,1.2.6} bun{1.2.6} — excluded by node_modules/@tailwindcss/oxide-wasm32-wasi (cpu: wasm32)
+  - @tybys/wasm-util: npm{0.10.2,0.10.5} bun{0.10.5} — excluded by node_modules/@tailwindcss/oxide-wasm32-wasi (cpu: wasm32)
+check-lockfiles: OK — 91 declared dependencies resolve in both lockfiles (859 bun / 856 npm packages), 0 version-set divergence(s), 5 platform-excluded difference(s) reported above.
+check-lockfiles exit=0
+## node scripts/validate-workflows.mjs
+ok    backup-monitor.yml  (1 job(s))
+ok    backup-portability.yml  (2 job(s))
+ok    backup.yml  (1 job(s))
+ok    ci.yml  (2 job(s))
+ok    codeql.yml  (1 job(s))
+ok    deploy.yml  (3 job(s))
+ok    docker.yml  (1 job(s))
+ok    environment-apply.yml  (1 job(s))
+ok    mysql.yml  (1 job(s))
+ok    redis.yml  (1 job(s))
+ok    security-scan.yml  (1 job(s))
+ok    security.yml  (2 job(s))
+ok    supply-chain.yml  (1 job(s))
+ok    weekly-model-discovery.yml  (1 job(s))
+
+All 14 workflows valid
+validate-workflows exit=0
+## node scripts/validate-workflow-security.mjs
+validate-workflow-security: 14 workflow(s), 51 action reference(s) (51 pinned), 8 distinct secret(s): BACKUP_INGEST_TOKEN, GITHUB_TOKEN, PRODUCTION_HOST, PRODUCTION_HOST_FINGERPRINT, PRODUCTION_PORT, PRODUCTION_SSH_KEY, PRODUCTION_USER, SKIP_PAID_SERVICES
+validate-workflow-security: OK — actions pinned, permissions least-privilege, secrets documented
+validate-workflow-security exit=0
+## bash -n scripts/ci-bun-audit.sh
+bash-n exit=0
+## bash scripts/ci-bun-audit.sh (real bun, real bun.lock)
+bun audit v1.3.4 (5eb2145b)
+ci-bun-audit: bun audit exited 0 — no advisories at or above critical
+ci-bun-audit exit=0

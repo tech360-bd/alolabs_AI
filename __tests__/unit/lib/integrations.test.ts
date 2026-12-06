@@ -17,6 +17,19 @@ import {
 } from '@/lib/integrations';
 import type { ConnectorContext } from '@/lib/integrations';
 
+// The one connector that can send (httpSMS) consults the emergency controls
+// before it dials, and the SSRF audit in `guardedFetch` writes a row. Both go
+// through `@/lib/db`, and this unit test has no database, so it models a
+// readable emergency state with nothing engaged. The gate under an engaged
+// control is covered against a real database in
+// __tests__/security/emergency-communication-stop.test.ts.
+vi.mock('@/lib/db', () => ({
+  db: {
+    settings: { findMany: vi.fn(async () => []) },
+    auditLog: { create: vi.fn(async () => ({})) },
+  },
+}));
+
 const companyCtx = (overrides: Partial<ConnectorContext> = {}): ConnectorContext => ({
   companyId: 'company_test',
   credential: {

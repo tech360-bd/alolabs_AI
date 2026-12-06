@@ -1,0 +1,45 @@
+# Pass 1 identity capture
+captured_utc=2026-12-04T22:11:40Z
+cwd=/home/user/alolabs_AI
+--- git rev-parse --abbrev-ref HEAD
+arena/fe339399-alolabs-ai
+exit=0
+--- git rev-parse HEAD
+2f724b1cd697072366ea77c8588a233380212e0a
+exit=0
+--- git rev-parse origin/main
+99bfaf53e254a51b75def9881f2c4e6d4c6455bd
+exit=0
+--- git rev-parse f2ea8e3
+f2ea8e31b068222e8ed0cdb64862dfb584991272
+exit=0
+--- git status --short | wc -l
+151
+exit=0
+--- git status --short | awk '{print $1}' | sort | uniq -c
+     37 ??
+    114 M
+exit=0
+--- git diff --cached --stat | tail -1 (index must be empty)
+exit=0
+--- git worktree list
+/home/user/alolabs_AI  2f724b1 [arena/fe339399-alolabs-ai]
+exit=0
+--- node --version
+v22.22.3
+exit=0
+--- npm --version
+10.9.8
+exit=0
+--- bun --version
+1.3.4
+exit=0
+--- packageManager
+173:  "packageManager": "bun@1.3.4",
+exit=0
+--- uname -srm
+Linux 6.1.158+ x86_64
+exit=0
+--- node_modules top-level entries
+562
+exit=0

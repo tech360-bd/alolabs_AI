@@ -7,6 +7,7 @@ import { removeSessionFromIndex, removeSessionIndexEntry, userSessionsKey } from
 import { audienceForRole, audienceForToken, type Audience } from './access/surfaces';
 import { recordAccessViolation } from './access/audit';
 import { loadGovernanceState } from './governance/emergency-state';
+import { databaseNowMs } from './governance/database-time';
 
 const SALT_ROUNDS = 12;
 const JWT_EXPIRES_IN = '24h';
@@ -199,6 +200,13 @@ export async function createSessionToken(userId: string, options: SessionCreateO
     ? options.ttlHours
     : SESSION_TTL_HOURS;
   const expiresAt = new Date(now.getTime() + ttlHours * 60 * 60 * 1000);
+  // `createdAt` is stamped with the database clock, because the revocation floor
+  // written by the `revoke_sessions` emergency control is compared with it in
+  // every process: both sides have to be the same clock, or a host that has
+  // drifted decides who gets logged out (see `./governance/database-time`).
+  // Expiry and idle tracking stay on the application clock, which is what
+  // verifies them.
+  const createdAt = new Date(await databaseNowMs());
   const pendingHash = `pending:${crypto.randomBytes(24).toString('hex')}`;
   const session = await db.session.create({
     data: {
@@ -210,7 +218,7 @@ export async function createSessionToken(userId: string, options: SessionCreateO
       ipAddress: options.ipAddress?.slice(0, 191),
       userAgent: options.userAgent?.slice(0, 191),
       isRefreshToken: options.isRefreshToken ?? false,
-      createdAt: now,
+      createdAt,
       lastUsedAt: now,
       expiresAt,
     },

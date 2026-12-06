@@ -1,3 +1,4 @@
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { db } from '@/lib/db';
 
 const SECRET_KEY = /(token|password|secret|authorization|cookie|api[-_]?key|credential|email|phone)/i;
@@ -27,11 +28,18 @@ export interface AuditEventInput {
   requestId?: string | null;
   ipAddress?: string | null;
   details?: Record<string, unknown>;
+  /**
+   * Transaction client, when the event must commit or roll back together with
+   * a larger unit of work (for example a multi-control emergency change). The
+   * shared client is used when this is absent.
+   */
+  client?: PrismaClient | Prisma.TransactionClient;
 }
 
 /** Persist an append-only audit event. Callers doing privileged writes fail closed if this fails. */
 export async function writeAuditEvent(input: AuditEventInput): Promise<void> {
-  await db.auditEvent.create({
+  const client = input.client ?? db;
+  await client.auditEvent.create({
     data: {
       actorUserId: input.actorUserId ?? null,
       companyId: input.companyId ?? null,

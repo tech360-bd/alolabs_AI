@@ -1,0 +1,326 @@
+{
+  "schemaVersion": "1.0.0",
+  "auditDate": "2026-12-03",
+  "repository": "tech360-bd/alolabs_AI",
+  "branch": "arena/fe339399-alolabs-ai",
+  "head": "2f724b1cd697072366ea77c8588a233380212e0a",
+  "scope": "source audit for self-hosted full-body real-time Bangla/English digital human engine",
+  "hostSnapshot": {
+    "cpuCores": 2,
+    "memoryGiBApprox": 3.8,
+    "nvidiaSmiAvailable": false,
+    "humanModelAssetsUnderPublic": true,
+    "browserAvailable": false,
+    "speechProviderConfigured": false,
+    "gpuAvailable": false
+  },
+  "components": [
+    {
+      "id": "alo-agentos-control-plane",
+      "classification": "REUSE",
+      "status": "PARTIAL",
+      "paths": [
+        "src/lib/ai-router",
+        "src/lib/voice/conversation-service.ts",
+        "src/lib/multi-tenant-ai",
+        "src/lib/api-auth.ts"
+      ],
+      "evidence": "Company-scoped auth, AI routing, conversation and policy components exist; no digital-human session wiring found.",
+      "decision": "Keep this as the single brain, auth, memory and tenant boundary."
+    },
+    {
+      "id": "live-scene-2d-preview",
+      "classification": "REUSE",
+      "status": "PARTIAL",
+      "paths": [
+        "live-scene/index.html",
+        "live-scene/js/avatar.js",
+        "live-scene/js/app.js",
+        "live-scene/server.mjs"
+      ],
+      "evidence": "Standalone canvas-2D character bust, audio-energy mouth animation, sample audio and browser video recording; no authenticated Next.js integration and no 3D skeletal body.",
+      "decision": "Keep as preview/fallback. Do not represent it as a full-body digital human."
+    },
+    {
+      "id": "avatar-voice-ui-and-routes",
+      "classification": "REPAIR",
+      "status": "PARTIAL",
+      "paths": [
+        "src/components/pages/human-avatar-voice.tsx",
+        "src/components/digital-human/three-avatar-stage.tsx",
+        "src/components/digital-human/live-conversation.tsx",
+        "src/app/api/digital-human/asr/route.ts",
+        "src/app/api/avatar-voice/generate-avatar/route.ts",
+        "src/app/api/avatar-voice/generate-voice/route.ts",
+        "src/app/api/avatar-voice/avatars/route.ts"
+      ],
+      "evidence": "Existing dashboard panel now mounts a real Three.js GLB stage and microphone → tenant-scoped ASR → existing ALO AI chat → tenant TTS/audio retrieval flow. It requires configured external ASR/TTS/AI services; current speech providers are not configured. Existing likeness-generation checkbox is still not a verified consent record.",
+      "decision": "Continue only with provider/license verification, persistable session ownership, real browser/device acceptance and lip-sync-capable asset."
+    },
+    {
+      "id": "tts-asr-contracts-and-http-adapters",
+      "classification": "EXTEND",
+      "status": "INTEGRATION_PATH_PRESENT / PROVIDERS_UNCONFIGURED",
+      "paths": [
+        "src/lib/voice/speech.ts",
+        "src/lib/voice/speech-bootstrap.ts",
+        "src/lib/voice/speech-adapters/http-engine.ts",
+        "src/lib/voice/tts-service.ts",
+        "src/lib/voice/asr-service.ts"
+      ],
+      "evidence": "ALO has real OpenAI-compatible HTTP/Piper TTS and OpenAI-compatible ASR adapters plus job/storage/metering routes; they refuse to fabricate output. Environment in this inspection has no VOICE_TTS_* or VOICE_ASR_* provider/base URL configured, and no model or voice execution was verified.",
+      "decision": "Configure only an approved, licensed provider/model; execute Bangla and English test corpus and native-speaker quality/latency evaluation before calling speech implemented."
+    },
+    {
+      "id": "speech-consent-and-library",
+      "classification": "REUSE",
+      "status": "PARTIAL",
+      "paths": [
+        "prisma/schema.prisma:VoiceLibraryItem",
+        "prisma/schema.prisma:VoiceConsent",
+        "src/lib/voice/consent.ts",
+        "src/app/api/voice/consents"
+      ],
+      "evidence": "Company-scoped voice library and consent lifecycle records exist; the avatar generation page does not persist or verify its checkbox as a consent record.",
+      "decision": "Wire cloning/likeness use to verified, revocable consent and audit records."
+    },
+    {
+      "id": "media-job-policy",
+      "classification": "REUSE",
+      "status": "PARTIAL",
+      "paths": [
+        "src/lib/media-generation/index.ts",
+        "src/lib/media-generation/requests.ts",
+        "src/app/api/media/generate/route.ts"
+      ],
+      "evidence": "Tenant-scoped media request/job records are routed through central AI policy; provider execution is intentionally deferred until approved capability, price, quota and budget are verified.",
+      "decision": "Use for future media jobs; do not add direct provider bypasses."
+    },
+    {
+      "id": "video-worker-connectors",
+      "classification": "EXTEND",
+      "status": "PARTIAL",
+      "paths": [
+        "src/lib/integrations/connectors/media/infinite-talk.ts",
+        "src/lib/integrations/connectors/media/video-gen.ts"
+      ],
+      "evidence": "External GPU-worker connectors exist as integration seams; InfiniteTalk source currently only probes reachability and generic video-gen assumes a separately hosted job API.",
+      "decision": "Implement one selected worker adapter only after model, weight and hardware approval."
+    },
+    {
+      "id": "authenticated-realtime-socket",
+      "classification": "EXTEND",
+      "status": "PARTIAL",
+      "paths": [
+        "src/lib/realtime/server.ts",
+        "src/lib/realtime/session-guard.ts",
+        "mini-services/realtime-service/index.ts"
+      ],
+      "evidence": "Authenticated Socket.IO sessions, user/company rooms, revalidation and server-originated workspace events exist; no avatar session message contract or media stream handling found.",
+      "decision": "Extend only with an authorized per-session channel, sequence checks and cancellation; do not broadcast session content to company rooms."
+    },
+    {
+      "id": "livekit-control-plane-adapter",
+      "classification": "REUSE",
+      "status": "PARTIAL",
+      "paths": [
+        "src/lib/integrations/connectors/telephony/livekit.ts",
+        "src/app/api/meetings/route.ts"
+      ],
+      "evidence": "Room API, token and webhook handling exist; no evidence from this source audit that an SFU is deployed or configured.",
+      "decision": "Use as transport candidate after worker/SFU health and real WebRTC verification."
+    },
+    {
+      "id": "web-3d-foundation",
+      "classification": "REUSE",
+      "status": "BROWSER_SMOKE_VERIFIED_SWIFTSHADER",
+      "paths": [
+        "package.json",
+        "src/components/site/hero-3d.tsx",
+        "src/components/digital-human/three-avatar-stage.tsx",
+        "public/models/rigged-figure/RiggedFigure.glb",
+        "scripts/verify-digital-human-browser.mjs",
+        "tests/browser/digital-human/"
+      ],
+      "evidence": "Headless Chromium 158 executed the actual stage and served the bundled 50,116-byte GLB (HTTP 200); WebGL2 context created on SwiftShader software rendering; one source clip loaded; rendered canvas frames changed; pause/resume passed; unmount released the WebGL context. This is not physical-GPU or product-avatar evidence.",
+      "decision": "Renderer smoke is verified only on software WebGL. Keep release partial until the approved product avatar is tested on target browsers/devices and GPU performance/cleanup acceptance is run."
+    },
+    {
+      "id": "digital-human-assets-and-motion-library",
+      "classification": "NEW COMPONENT",
+      "status": "DEMO_ASSET_AND_SINGLE_CLIP_VERIFIED_IN_NODE",
+      "paths": [
+        "src/components/digital-human/three-avatar-stage.tsx",
+        "public/models/rigged-figure/RiggedFigure.glb",
+        "public/models/rigged-figure/LICENSE.md",
+        "public/models/rigged-figure/ATTRIBUTION.md",
+        "src/__tests__/digital-human/glb-runtime.test.ts"
+      ],
+      "evidence": "A 50,116-byte Khronos Rigged Figure GLB (Cesium, CC BY 4.0, source Git blob c505a33dfa5ba84bd5f3dd0a85f74ee4c9978322; SHA-256 d6be85417d3e256861ee733eea6916093a7af7c79c16366181fd8abcaeb38cf5) is bundled with attribution. GLTFLoader parses a SkinnedMesh/skeleton and a real animation clip; AnimationMixer test observes bone transforms change. Asset has no facial morph targets and only one unnamed source clip; it is an engineering demonstrator, not a production avatar or idle/talking/gesture set.",
+      "decision": "Do not claim licensed production likeness, speech-ready facial rig, distinct idle/talk animations, or lip-sync. Select an approved full avatar/clip package separately."
+    },
+    {
+      "id": "avatar-event-contract-and-session-gate",
+      "classification": "NEW COMPONENT",
+      "status": "TESTED_SLICE",
+      "paths": [
+        "src/lib/digital-human/avatar-event.ts",
+        "src/lib/digital-human/avatar-event.schema.json",
+        "src/lib/digital-human/motion-catalog.ts",
+        "src/lib/digital-human/adapters.ts",
+        "src/__tests__/digital-human/avatar-event.test.ts",
+        "src/__tests__/digital-human/session-edge-cases.test.ts"
+      ],
+      "evidence": "Strict v1 events, semantic motion/state validation, process-local session sequence and cancel cursor, replaceable adapters, and original 9 tests plus edge-case tests are present. Contract suite passes; no authenticated transport or distributed session service exists.",
+      "decision": "Preserve the contract. Next bind a durable gate to existing authenticated tenant/session lifecycle before adding realtime event transport."
+    },
+    {
+      "id": "gpu-model-workers",
+      "classification": "BLOCKED",
+      "status": "BLOCKED",
+      "paths": [
+        "docker-compose.inference.yml",
+        "docker-compose.prod.yml",
+        "docs/INFRASTRUCTURE_PLAN.md"
+      ],
+      "evidence": "Ollama is an optional model runtime, but no human-video/face/body/TTS/ASR worker or GPU device is evidenced on the current sandbox.",
+      "decision": "Do not download weights, rent a GPU, expose ports or modify production without explicit approval."
+    },
+    {
+      "id": "digital-human-runtime-and-asset-ports",
+      "classification": "NEW COMPONENT",
+      "status": "PARTIAL_THREE_RUNTIME",
+      "paths": [
+        "src/lib/digital-human/integration-contracts.ts",
+        "src/components/digital-human/three-avatar-stage.tsx",
+        "src/__tests__/digital-human/glb-runtime.test.ts"
+      ],
+      "evidence": "Concrete local browser-side Three.js renderer uses GLTFLoader, PBR material path, camera/lights/shadow, OrbitControls, an AnimationMixer and resize/resource cleanup. The test executes GLB parsing and animation in jsdom/Node, not a browser/WebGL context. No manifest ACL loader or VRM support is wired.",
+      "decision": "Verify actual browser GPU/WebGL rendering and replace demo asset before production acceptance."
+    },
+    {
+      "id": "digital-human-speech-and-worker-contracts",
+      "classification": "NEW COMPONENT",
+      "status": "PARTIAL_CLIENT_AND_ASR_ROUTE; SPEECH_NOT_CONFIGURED",
+      "paths": [
+        "src/lib/digital-human/integration-contracts.ts",
+        "src/lib/digital-human/adapters.ts",
+        "src/components/digital-human/live-conversation.tsx",
+        "src/app/api/digital-human/asr/route.ts",
+        "src/lib/voice/speech-adapters/http-engine.ts",
+        "src/app/api/voice/tts/route.ts",
+        "src/app/api/ai/chat/route.ts"
+      ],
+      "evidence": "Client captures bounded MediaRecorder audio, posts to a company-authenticated ASR endpoint that temporarily stores then deletes bytes, calls the existing company AI chat, then the existing TTS and tenant-authorized audio route. API/unit tests mock speech/storage/AI boundaries; no real ASR/TTS/AI conversation ran. Audio is request/response, not streaming; cancellation stops local recording/playback and aborts browser requests, not an accepted provider job.",
+      "decision": "Configure real approved providers, exercise both languages end-to-end, and implement verified worker cancellation/streaming/session lifecycle before acceptance."
+    },
+    {
+      "id": "digital-human-architecture-diagram",
+      "classification": "DOCUMENTATION",
+      "status": "UPDATED_PARTIAL_RUNTIME",
+      "paths": [
+        "docs/architecture/digital-human-engine-architecture.svg",
+        "docs/architecture/digital-human-integration-boundaries.md"
+      ],
+      "evidence": "SVG updated to distinguish partial renderer/one-clip and browser-unverified evidence from unimplemented speech, facial animation and GPU worker. Release gate remains blocked.",
+      "decision": "Keep diagram state tied to test/runtime evidence and update before any release-status change."
+    }
+  ],
+  "releaseGate": "BLOCKED",
+  "unverifiedCapabilities": [
+    "product avatar acceptance on target browsers/devices and physical-GPU performance (software-WebGL smoke only)",
+    "production-quality licensed human avatar with facial morph targets",
+    "separate idle/talking/gesture animation clips and natural transitions",
+    "audio-timeline viseme/phoneme lip-sync for Bangla and English",
+    "real configured Bangla and English TTS/ASR output and native-speaker quality",
+    "streaming ASR/TTS and server-side provider cancellation",
+    "durable authenticated digital-human session lifecycle and realtime media transport",
+    "private GPU worker execution, health, VRAM, latency and concurrency",
+    "pinned Prisma engine generation (engine-less dev client only was used for typecheck)",
+    "staging browser/performance/security acceptance"
+  ],
+  "implementationScopeThisTurn": [
+    "source audit and machine-readable inventory",
+    "strict versioned avatar event contract",
+    "whitelisted semantic body-motion mapping",
+    "per-session sequence, stale-event and cancellation gate",
+    "targeted tests and static verification",
+    "editable architecture SVG and integration boundary documentation",
+    "character asset, renderer, motion-runtime, speech and GPU worker contracts only (no runtime adapters)",
+    "additional session, cancellation, resource-limit, readiness and adapter failure tests",
+    "partial browser renderer + licensed demonstration GLB and source skeletal clip with actual GLTFLoader/AnimationMixer execution tests",
+    "authenticated tenant-scoped audio capture/ASR request path, current ALO AI/TTS client orchestration, and honest blocked-provider status"
+  ],
+  "nonActions": [
+    "no model weights downloaded",
+    "no candidate repository cloned or copied",
+    "no paid resources started",
+    "no production configuration/database/deployment changed",
+    "no commit, push or merge"
+  ],
+  "verification": {
+    "date": "2026-12-03",
+    "browserRuntime": {
+      "command": "node scripts/verify-digital-human-browser.mjs (temporary Playwright Core + @sparticuz/chromium provisioned under /tmp; SwiftShader libraries via LD_LIBRARY_PATH)",
+      "result": "PASS",
+      "browser": "Headless Chromium 158.0.8127.0; WebGL 2.0 on SwiftShader software renderer",
+      "evidence": "Actual stage rendered at 1180x520; GLB HTTP 200 (50,116 bytes); one animation clip; changing rendered frames; pause/resume passed; WebGL context lost on unmount; browser page/console error list empty.",
+      "limitations": "Not a physical GPU, native desktop/browser install, microphone, ASR/TTS, product-avatar or staging test. Browser dependencies stayed outside repository/package manifests."
+    },
+    "targetedTests": {
+      "command": "npx vitest run src/__tests__/digital-human",
+      "result": "PASS",
+      "testFiles": 5,
+      "passed": 34,
+      "note": "Includes actual GLTFLoader parsing of bundled GLB, SkinnedMesh/skeleton verification and AnimationMixer bone transform advancement; ASR route tests isolate tenant scoping/cleanup with mocked provider/storage."
+    },
+    "targetedLint": {
+      "command": "npx eslint src/components/digital-human/three-avatar-stage.tsx src/components/digital-human/live-conversation.tsx src/components/pages/human-avatar-voice.tsx src/app/api/digital-human/asr/route.ts src/__tests__/digital-human",
+      "result": "PASS"
+    },
+    "repositoryTypecheck": {
+      "command": "npm run typecheck",
+      "result": "PASS",
+      "diagnosticCount": 0,
+      "note": "Run with Prisma 6.19.2 engineType=client declarations generated through the existing engine-less development script; this does not establish pinned Prisma engine generation or production database compatibility."
+    },
+    "engineLessPrismaClient": {
+      "command": "bash scripts/dev-generate-client.sh",
+      "result": "PASS",
+      "note": "Development-only WASM/client-engine output. Not accepted as the pinned-engine production generation gate."
+    },
+    "pinnedPrismaEngineGeneration": {
+      "command": "npx prisma generate --schema=prisma/schema.prisma",
+      "result": "BLOCKED",
+      "note": "Prior checksum/engine downloads from binaries.prisma.sh failed in this sandbox; no approved internal artifact mirror identified."
+    },
+    "browserExecution": {
+      "result": "PASS_LIMITED_SWIFTSHADER",
+      "note": "The actual ThreeAvatarStage ran in headless Chromium 158 with temporary Playwright tooling; WebGL2 and the real GLB, changing frames, pause/resume and context release passed. SwiftShader is software rendering, not physical GPU. No microphone, speech service, target-device or staging verification."
+    },
+    "speechAndGpuExecution": {
+      "result": "BLOCKED",
+      "note": "No VOICE_TTS_* or VOICE_ASR_* provider configured; no model weights or audio execution evidence. No NVIDIA/CUDA device/tool observed."
+    },
+    "diffCheck": {
+      "command": "git diff --check",
+      "result": "PASS"
+    }
+  },
+  "runtimeImplementationUpdate": {
+    "date": "2026-12-03",
+    "sourceChanges": [
+      "Three.js WebGL avatar stage integrated into existing authenticated dashboard panel; actual GLB loader, orbit controls, lighting/PBR, animation mixer, resize/performance reporting and disposal.",
+      "Bundled Khronos Rigged Figure demonstration asset with CC BY 4.0 license/attribution.",
+      "Tenant-authenticated transient audio ASR endpoint with type/size/language/rate limits and guaranteed best-effort temporary object deletion.",
+      "Dashboard microphone → ASR → tenant AI gateway → TTS → private audio playback flow using existing ALO voice and AI services; provider calls remain unavailable when unconfigured."
+    ],
+    "limits": [
+      "Demo GLB has one unnamed skeletal clip and zero facial morph targets; it is not a product avatar and provides no separate idle/talking/gesture clips.",
+      "A headless Chromium/SwiftShader smoke run now verifies browser-side WebGL behavior; physical GPU, target browser/device and staging performance remain unverified.",
+      "VOICE_TTS_* and VOICE_ASR_* provider configuration absent; no real audio was recognized or synthesized. GPU not available/configured.",
+      "No distinct lip-sync/viseme runtime, authenticated durable digital-human session service, private GPU worker, or staging deployment."
+    ],
+    "assetSha256": "d6be85417d3e256861ee733eea6916093a7af7c79c16366181fd8abcaeb38cf5"
+  }
+}

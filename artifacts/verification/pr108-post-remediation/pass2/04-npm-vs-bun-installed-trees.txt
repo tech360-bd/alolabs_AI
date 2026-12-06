@@ -1,0 +1,8 @@
+2026-12-05T05:46:08Z STEP=09 top-level packages: npm ci tree vs bun --frozen-lockfile tree (linux-x64)
+npm top-level: 748  bun top-level: 748
+--- only in the npm tree ---
+@emnapi/runtime
+@img/sharp-wasm32
+--- only in the bun tree ---
+eventemitter3
+magicast
