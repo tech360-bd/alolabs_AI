@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS `TechnologyStudioReleaseCandidate` (
   `updatedAt` DATETIME(3) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE INDEX `TechnologyStudioReleaseCandidate_companyId_projectId_version_key` (`companyId`, `projectId`, `version`),
-  INDEX `TechnologyStudioReleaseCandidate_companyId_projectId_createdAt_idx` (`companyId`, `projectId`, `createdAt`),
+  INDEX `TechStudioReleaseCandidate_company_project_createdAt_idx` (`companyId`, `projectId`, `createdAt`),
   INDEX `TechnologyStudioReleaseCandidate_status_idx` (`status`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
