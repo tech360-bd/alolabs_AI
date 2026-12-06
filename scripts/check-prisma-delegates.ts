@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import ts from 'typescript';
 
 const root = process.cwd();
 const schema = readFileSync(join(root, 'prisma/schema.prisma'), 'utf8');
@@ -25,11 +26,24 @@ function inspect(path: string): void {
   // Only inspect modules importing the typed Prisma singleton. Other libraries
   // also use a local variable named `db` for SQLite and are not Prisma delegates.
   if (!/from ['"]@\/lib\/db['"]/.test(source)) return;
-  for (const match of source.matchAll(/\bdb\.(\w+)/g)) {
-    const delegate = match[1];
-    if (!references.has(delegate)) references.set(delegate, new Set());
-    references.get(delegate)!.add(relative(root, path));
-  }
+  // Parse code rather than matching text: comments such as `db.ts` are not
+  // Prisma accesses, while PrismaClient methods (`$queryRaw`, `$transaction`,
+  // etc.) are not model delegates and must not be compared with schema models.
+  const parsed = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isPropertyAccessExpression(node)
+      && ts.isIdentifier(node.expression)
+      && node.expression.text === 'db'
+      && !node.name.text.startsWith('$')
+    ) {
+      const delegate = node.name.text;
+      if (!references.has(delegate)) references.set(delegate, new Set());
+      references.get(delegate)!.add(relative(root, path));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
 }
 
 walk(join(root, 'src'));

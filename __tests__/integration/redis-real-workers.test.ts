@@ -12,7 +12,10 @@ const redisTests = redisUrl ? describe : describe.skip;
 if (!redisUrl) console.warn('[redis-real-workers] SKIPPED: REDIS_URL is not set; real Redis behavior is not verified.');
 
 async function runWorker(key: string, limit: number, attempts: number): Promise<{ allowed: number; denied: number; backend: string; version: string }> {
-  const child = spawn('bun', ['run', workerScript, key, String(limit), String(attempts)], {
+  // Use the same Node runtime as the CI test runner. Bun does not implement
+  // Node's `node:sqlite` module, which the worker's Prisma health-record path
+  // uses when the optional better-sqlite3 native addon is unavailable.
+  const child = spawn(process.execPath, ['--import', 'tsx', workerScript, key, String(limit), String(attempts)], {
     cwd: process.cwd(),
     env: { ...process.env, REDIS_URL: redisUrl },
     stdio: ['ignore', 'pipe', 'pipe'],
