@@ -1,0 +1,26 @@
+# Post-report state, cwd /home/user/alolabs_AI, 2026-12-04T22:38:44Z
+## git status --short compared with the baseline capture 00-git-status-short.txt
+diff_exit_before=1
+--- lines only in the baseline (<) or only now (>) ---
+133a134,136
+> ?? docs/reviews/pr108-wp1-mutation-verification.md
+> ?? docs/reviews/pr108-wp1-wp3-final-implementation-report.md
+> ?? docs/reviews/pr108-wp1-wp3-requirement-traceability.md
+## tracked modifications now / in the baseline
+now=114 baseline=114
+## untracked entries now / in the baseline
+now=40 baseline=37
+## index
+index_lines=0
+## HEAD
+2f724b1cd697072366ea77c8588a233380212e0a
+## sha256 of the three reports and the two patches
+28043f1a37c097bd3782cd1a394308fccab2500b7b780312170e0191a60ad673  docs/reviews/pr108-wp1-wp3-requirement-traceability.md
+e3216f8b0ba6fa2dec5d120ea486a165e448db76f8a1ebc96e5f719a020cc5f3  docs/reviews/pr108-wp1-mutation-verification.md
+65ed6f35df7c1b87d877e172e44fd00b695213f5c4b85dd029f50faebf4cc14f  docs/reviews/pr108-wp1-wp3-final-implementation-report.md
+1e35f1ee436ae7c15cba0ba132d2b9c6445844549ee081559e511be449f4d3d1  artifacts/patches/wp-1-security-remediation.patch
+db560ea4d887a4f13e0e5beabc5d761a921856d5570813c91c9c5f62c35c4eaf  artifacts/patches/wp-3-cross-spawn-dependency-fix.patch
+e6a0d445eb946813373965c658bd39003a108367d551163910a9c6bc04b0f2c5  artifacts/patches/README.md
+sha_exit=0
+## artifact file count
+63

@@ -14,6 +14,9 @@ let sessionSequence = 0;
 
 vi.mock('@/lib/db', () => ({
   db: {
+    // `createSessionToken` stamps `createdAt` with the database clock, so the
+    // revocation floor and the session row are compared on the same clock.
+    $queryRawUnsafe: vi.fn(async () => [{ nowMs: Date.now() }]),
     // Sessions are bound to the owner's stored role: these suites exercise the
     // internal (staff) path. The client path is covered in session-audience.test.ts.
     user: { findUnique: (...args: unknown[]) => mockUserFindUnique(...args) },

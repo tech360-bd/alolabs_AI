@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+// The router reads the emergency-control state before it spends money. These
+// tests are about provider behaviour, so the state is "no control engaged".
+vi.mock('@/lib/db', () => ({
+  db: { settings: { findMany: vi.fn().mockResolvedValue([]) } },
+}));
+
 // ─── DeepSeek Provider ────────────────────────────────────────────
 
 describe('DeepSeek Provider', () => {

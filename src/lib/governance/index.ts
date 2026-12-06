@@ -72,6 +72,30 @@ export {
 export type { EnforceOptions, ToolApprovalCheck, ToolApprovalResult } from './runtime';
 
 export {
+  EMERGENCY_CONTROLS,
+  EMERGENCY_OWNER_ROLE,
+  EmergencyControlError,
+  MIN_LIFT_REASON_LENGTH,
+  resolveEmergencyControl,
+  setAllEmergencyControls,
+  setEmergencyControl,
+} from './emergency';
+export type {
+  EmergencyActor,
+  EmergencyChangeResult,
+  EmergencyControlDefinition,
+  EmergencyControlId,
+  SetEmergencyControlInput,
+} from './emergency';
+
+export {
+  emergencyHttpResponse,
+  emergencyMutationResponse,
+  evaluateHttpEmergency,
+} from './http';
+export type { EmergencyHttpDecision, EmergencyHttpKind } from './http';
+
+export {
   buildApprovalBinding,
   canonicalJson,
   digestActionPayload,

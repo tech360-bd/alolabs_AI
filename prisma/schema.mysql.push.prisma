@@ -5946,3 +5946,239 @@ model SuperAdminServiceEntry {
 
   @@index([category, status])
 }
+// ─── Technology Innovation Studio (additive, 2026-12-02) ──────────────────────
+// These models are additive only. They reference existing tenants, users,
+// agents, projects, artifacts, approvals and coding-agent sessions by id; they
+// deliberately do not create a second workforce, AgentOS, approval system or
+// dashboard. Every row is tenant-scoped by companyId.
+
+model TechnologyStudioProject {
+  id               String    @id @default(cuid())
+  companyId        String
+  // Optional link to the existing generic Project container.
+  projectId        String?
+  name             String
+  slug             String
+  mode             String    @default("original") // reference | original
+  objective        String @db.LongText
+  referenceUrl     String? @db.LongText
+  referenceNotes   String? @db.LongText
+  status           String    @default("draft") // draft, discovery, planning, in_progress, verification, staging, awaiting_approval, approved_pending_deployment, released, blocked, archived
+  currentPhase     String    @default("intake")
+  repositoryUrl    String? @db.LongText
+  defaultBranch    String    @default("main")
+  latestCommitSha  String?
+  releaseStatus    String    @default("not_started") // not_started, candidate, awaiting_approval, approved, released, invalidated
+  createdByUserId  String
+  archivedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([companyId, slug])
+  @@index([companyId, status])
+  @@index([companyId, updatedAt])
+  @@index([projectId])
+}
+
+model TechnologyStudioAgentAssignment {
+  id               String    @id @default(cuid())
+  companyId        String
+  projectId        String
+  agentId          String
+  role             String    @default("engineer") // lead, engineer, reviewer, security, qa, release
+  status           String    @default("configured") // configured, provisioned, available, executing, operational, blocked
+  selectionReason  String? @db.LongText
+  assignedByUserId String
+  lastEvidenceAt   DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([projectId, agentId, role])
+  @@index([companyId, projectId])
+  @@index([agentId])
+}
+
+model TechnologyStudioConversation {
+  id              String    @id @default(cuid())
+  companyId       String
+  projectId       String
+  agentId         String?
+  title           String
+  status          String    @default("active") // active, closed, archived
+  createdByUserId String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([companyId, projectId, updatedAt])
+  @@index([agentId])
+}
+
+model TechnologyStudioMessage {
+  id             String   @id @default(cuid())
+  companyId      String
+  conversationId String
+  role           String   // user, agent, system
+  authorUserId   String?
+  agentId        String?
+  content        String @db.LongText
+  createdAt      DateTime @default(now())
+
+  @@index([companyId, conversationId, createdAt])
+}
+
+model TechnologyStudioTask {
+  id           String    @id @default(cuid())
+  companyId    String
+  projectId    String
+  assignmentId String?
+  phase        String    @default("planning")
+  title        String
+  description  String? @db.LongText
+  status       String    @default("pending") // pending, in_progress, blocked, completed, failed, cancelled
+  progress     Int       @default(0)
+  sortOrder    Int       @default(0)
+  blockedReason String? @db.LongText
+  evidenceJson String @db.LongText
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([companyId, projectId, sortOrder])
+  @@index([projectId, status])
+  @@index([assignmentId])
+}
+
+model TechnologyStudioWorkspace {
+  id               String    @id @default(cuid())
+  companyId        String
+  projectId        String
+  agentSessionId   String?
+  path             String
+  branchName       String
+  baseCommitSha    String?
+  headCommitSha    String?
+  status           String    @default("provisioning") // provisioning, ready, running, completed, failed, destroyed
+  sandboxMode      String    @default("temporary_directory")
+  resourceLimitsJson String @db.LongText
+  networkPolicy    String    @default("not_enforced")
+  executionLogJson String @db.LongText
+  createdByUserId  String
+  lastVerifiedAt   DateTime?
+  destroyedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([companyId, projectId, createdAt])
+  @@index([agentSessionId])
+  @@index([status])
+}
+
+model TechnologyStudioRun {
+  id           String    @id @default(cuid())
+  companyId    String
+  projectId    String
+  workspaceId  String?
+  runType      String    // reference_analysis, git, syntax, build, test, security, quality, staging, release
+  status       String    @default("queued") // queued, running, passed, failed, blocked, not_verified
+  command      String? @db.LongText
+  summary      String? @db.LongText
+  evidenceJson String @db.LongText
+  artifactId   String?
+  commitSha    String?
+  exitCode     Int?
+  startedAt    DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([companyId, projectId, createdAt])
+  @@index([workspaceId])
+  @@index([runType, status])
+}
+
+model TechnologyStudioGate {
+  id           String    @id @default(cuid())
+  companyId    String
+  projectId    String
+  candidateId  String?
+  gateType     String    // security, quality, tests, build, license, approval, staging
+  status       String    @default("not_verified") // passed, failed, blocked, not_verified
+  summary      String? @db.LongText
+  evidenceJson String @db.LongText
+  checkedAt    DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+
+  @@index([companyId, projectId, checkedAt])
+  @@index([candidateId, gateType])
+}
+
+model TechnologyStudioReleaseCandidate {
+  id               String    @id @default(cuid())
+  companyId        String
+  projectId        String
+  version          String
+  commitSha        String
+  artifactId       String
+  artifactChecksum String
+  status           String    @default("draft") // draft, staging, awaiting_approval, approved, released, invalidated, rejected
+  stagingUrl       String? @db.LongText
+  stagingStatus    String    @default("not_started") // not_started, running, healthy, failed, not_verified
+  gatesJson        String @db.LongText
+  deploymentTarget String
+  deploymentPlanJson String @db.LongText
+  planHash         String
+  createdByUserId  String
+  invalidatedAt    DateTime?
+  invalidationReason String? @db.LongText
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([companyId, projectId, version])
+  @@index([companyId, projectId, createdAt])
+  @@index([status])
+}
+
+model TechnologyStudioApproval {
+  id               String    @id @default(cuid())
+  companyId        String
+  projectId        String
+  candidateId      String
+  approvalId       String?
+  status           String    @default("pending") // pending, approved, rejected, expired, invalidated
+  commitSha        String
+  artifactId       String
+  artifactChecksum String
+  deploymentTarget String
+  deploymentPlanJson String @db.LongText
+  planHash         String
+  bindingHash      String
+  requestedByUserId String
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  responseNote     String? @db.LongText
+  expiresAt        DateTime?
+  invalidatedAt    DateTime?
+  invalidationReason String? @db.LongText
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([companyId, projectId, status])
+  @@index([candidateId, status])
+  @@index([bindingHash])
+}
+
+model TechnologyStudioEvent {
+  id          String   @id @default(cuid())
+  companyId   String
+  projectId   String
+  type        String
+  actorUserId String?
+  agentId     String?
+  taskId      String?
+  runId       String?
+  summary     String @db.LongText
+  dataJson    String @db.LongText
+  createdAt   DateTime @default(now())
+
+  @@index([companyId, projectId, createdAt])
+  @@index([type, createdAt])
+}

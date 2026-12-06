@@ -1,0 +1,94 @@
+# Final state, 2026-12-05T06:13:10Z
+HEAD=2f724b1cd697072366ea77c8588a233380212e0a
+branch=arena/fe339399-alolabs-ai
+origin/main=99bfaf53e254a51b75def9881f2c4e6d4c6455bd
+index_lines=0
+worktrees=1
+stash=0
+--- status counts ---
+     46 ??
+    118 M
+baseline written: artifacts/verification/pr108-post-remediation/00-git-status-short.txt (164 lines)
+--- files this task changed ---
+ M .github/workflows/security-scan.yml
+ M .gitignore
+ M scripts/check-lockfiles.mjs
+ M scripts/validate-workflows.mjs
+?? __tests__/unit/scripts/check-lockfiles.test.ts
+?? __tests__/unit/scripts/ci-bun-audit.test.ts
+?? __tests__/unit/scripts/workflow-audit-exit-status.test.ts
+?? docs/reviews/2026-12-03-pr108-final-security-review.md
+?? docs/reviews/2026-12-04-pr108-wp1-emergency-controls.patch
+?? docs/reviews/2026-12-04-pr108-wp1-wp3-evidence.md
+?? docs/reviews/2026-12-04-pr108-wp3-cross-spawn.patch
+?? docs/reviews/pr108-branch-protection-assessment.md
+?? docs/reviews/pr108-owner-decisions-assessment.md
+?? docs/reviews/pr108-wp1-mutation-verification.md
+?? docs/reviews/pr108-wp1-wp3-final-implementation-report.md
+?? docs/reviews/pr108-wp1-wp3-requirement-traceability.md
+?? scripts/ci-bun-audit.sh
+--- sha256 of the task's files ---
+9e166a19738bdee16959b16342dae023675df4b928bd298e6983c2883bb3d9d5  .gitignore
+1903f67ce48c1acc4893c0f4e53c1bcd8abfe630b382ead6c242609b8ba86896  scripts/check-lockfiles.mjs
+c95675fa8152cbaa0375ee855e981bfed49de92348b7eb7e18a479422b7d4788  scripts/validate-workflows.mjs
+8dc5864c43176c7e307fd7f4f337cd30838035b2280777cf38827475eeb1ede2  .github/workflows/security-scan.yml
+300ed1f77e5b0b202fbc73ebd079b2da60e497470fbfc028f4a73e9a659b21dc  scripts/ci-bun-audit.sh
+9727af19594dd3637a778753512b355e03410754ba6395949dc499507ab50d1c  __tests__/unit/scripts/check-lockfiles.test.ts
+04c59e6fed1cc8f80e96038f6500c382a2a7a191a49865dc86830d5d4bd82566  __tests__/unit/scripts/ci-bun-audit.test.ts
+c69b67cdd3736b74ed9e4e3168033285a9605eda5156bfef69f56eedd6ef145b  __tests__/unit/scripts/workflow-audit-exit-status.test.ts
+a0aeca5b3c645104ee301a324e33173b7947be56200bb95c70568db98d9e8f96  docs/reviews/pr108-branch-protection-assessment.md
+69b79bf84a57daab094a65f4f556ee9b8277762a9458fcd8f4aefaf80094ab61  docs/reviews/pr108-owner-decisions-assessment.md
+cda066ab779a0e3d59d8e30491ecbf9ab9bea8f2bb5e70e8ee34d89fcd74958b  docs/reviews/pr108-wp1-mutation-verification.md
+1e35f1ee436ae7c15cba0ba132d2b9c6445844549ee081559e511be449f4d3d1  artifacts/patches/wp-1-security-remediation.patch
+db560ea4d887a4f13e0e5beabc5d761a921856d5570813c91c9c5f62c35c4eaf  artifacts/patches/wp-3-cross-spawn-dependency-fix.patch
+e6a0d445eb946813373965c658bd39003a108367d551163910a9c6bc04b0f2c5  artifacts/patches/README.md
+--- package.json / lockfiles (must equal the Pass-1 before-state values) ---
+20dca3a02671009e2363c9fe2a3fdc31222c2f41643484fc6734e465b30644c2  package.json
+e495eb91884cec062976e7bf7401941d7d10a9ac0feef2d2c90dc08e88707d9c  bun.lock
+a100c1501fe5e603ddfc224c769a352517d127a9bddf318fc161ea7806940b4f  package-lock.json
+--- artifact inventory ---
+post-remediation files: 34
+00-git-status-short.txt
+pass1/00-summary.txt
+pass1/01-f14-before.txt
+pass1/01-identity.txt
+pass1/02-changed-files.txt
+pass1/03-targeted-tests.txt
+pass1/04-validators.txt
+pass1/05-preservation.txt
+pass1/06-typechecks.txt
+pass1/07-f14-after.txt
+pass1/08-exposure-state.txt
+pass2/00-summary.txt
+pass2/01-npm-ci-dockerfile-path.txt
+pass2/02-npm-ci-ignore-scripts-and-rebuild.txt
+pass2/03-npm-audit.json
+pass2/03-npm-tree-and-audit.txt
+pass2/04-npm-vs-bun-installed-trees.txt
+pass2/05-better-sqlite3-local-build.txt
+pass2/06-installed-tree-version-sets.txt
+pass2/07-npm-lock-only-experiment.txt
+pass2/08-bun-frozen-lockfile-install.txt
+pass2/09-in-place-audit-commands.txt
+pass3/00-summary.txt
+pass3/01-identity.txt
+pass3/02-vitest.txt
+pass3/03-lint.txt
+pass3/04-typecheck.txt
+pass3/05-typecheck-tests.txt
+pass3/06-build.txt
+pass3/07-standalone-inspect.txt
+pass3/08-validators.txt
+pass3/09-audits.txt
+pass3/10-patches.txt
+pass3/11-final-state.txt
+earlier verification files: 35
+branch-protection files: 3
+--- ignored files under artifacts/ (not preserved by git) ---
+0
+
+# NOTE (added after this capture)
+# docs/reviews/pr108-branch-protection-assessment.md was corrected after 06:13Z: two sentences in
+# §3.4-3.5 about the effect of strict:false and enforce_admins:false. Its sha256 is now
+# d90823003a0a7d3081a32dbace9e6a9110643a93729b2146ae4764649e2f97f7  docs/reviews/pr108-branch-protection-assessment.md
+# The final implementation report (§11.2) quotes the current hash. No source file changed.

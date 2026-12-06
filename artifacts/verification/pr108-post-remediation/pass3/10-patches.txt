@@ -1,0 +1,22 @@
+# Patch application against the recorded bases, 2026-12-05T06:13:35Z
+# Re-run of STEP=10. The first run's last check was wrong: it compared the 41 patched
+# paths with every working-tree modification, which by design includes the 38 WP-1
+# paths (WP-1 is uncommitted). It is corrected below to compare with the files this
+# task changed. The patch results themselves were identical in both runs.
+## WP-1 on git archive f2ea8e3
+apply-check exit=0
+apply exit=0
+wp1 paths declared=38 mismatches=0
+## WP-3 on git archive origin/main
+apply-check exit=0
+apply exit=0
+identical  package.json
+identical  bun.lock
+identical  package-lock.json
+## do the 41 patched paths (38 WP-1 paths + package.json, bun.lock, package-lock.json) overlap the files this task changed?
+task files: 11; patched paths: 41
+overlap: []
+## sha256 of the two patches (must equal the recorded values)
+1e35f1ee436ae7c15cba0ba132d2b9c6445844549ee081559e511be449f4d3d1  artifacts/patches/wp-1-security-remediation.patch
+db560ea4d887a4f13e0e5beabc5d761a921856d5570813c91c9c5f62c35c4eaf  artifacts/patches/wp-3-cross-spawn-dependency-fix.patch
+step-10 exit=0

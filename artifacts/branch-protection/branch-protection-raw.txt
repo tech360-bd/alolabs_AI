@@ -1,0 +1,22 @@
+# Read-only gh api output copied from /tmp/post-remediation/branch-protection-raw.txt at 2026-12-05T05:45:43Z
+# No remote setting was modified. See docs/reviews/pr108-branch-protection-assessment.md
+
+# Branch protection and required checks (read-only), 2026-12-05T05:23:56Z
+
+## gh api repos/tech360-bd/alolabs_AI/branches/main --jq '{name,protected,protection,protection_url}'
+{"name":"main","protected":false,"protection":{"enabled":false,"required_status_checks":{"checks":[],"contexts":[],"enforcement_level":"off"}},"protection_url":"https://api.github.com/repos/tech360-bd/alolabs_AI/branches/main/protection"}
+exit=0
+
+## gh api repos/tech360-bd/alolabs_AI/branches/main/protection
+{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest/branches/branch-protection#get-branch-protection","status":"403"}gh: Resource not accessible by integration (HTTP 403)
+exit=1
+
+## gh api repos/tech360-bd/alolabs_AI/rules/branches/main
+[]exit=0
+
+## gh api repos/tech360-bd/alolabs_AI/rulesets
+[]exit=0
+
+## gh api repos/tech360-bd/alolabs_AI --jq '{visibility,private,default_branch,allow_force_pushes,allow_squash_merge,allow_merge_commit,allow_rebase_merge,delete_branch_on_merge}'
+{"allow_force_pushes":null,"allow_merge_commit":true,"allow_rebase_merge":true,"allow_squash_merge":true,"default_branch":"main","delete_branch_on_merge":true,"private":false,"visibility":"public"}
+exit=0

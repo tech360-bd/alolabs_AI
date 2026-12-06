@@ -14,6 +14,8 @@ import TableShell from '@/components/table-shell'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Switch } from '@/components/ui/switch'
+import ThreeAvatarStage from '@/components/digital-human/three-avatar-stage'
+import LiveConversation from '@/components/digital-human/live-conversation'
 
 export default function HumanAvatarVoicePage() {
   const [prompt, setPrompt] = useState('')
@@ -64,6 +66,8 @@ export default function HumanAvatarVoicePage() {
 
   return (
     <div className="space-y-4">
+      <ThreeAvatarStage />
+      <LiveConversation />
       <Card className="max-w-2xl">
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2"><UserCircle className="h-4 w-4 text-teal-500" />Avatar & Voice Generation</CardTitle>

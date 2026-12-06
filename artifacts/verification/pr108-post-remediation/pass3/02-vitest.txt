@@ -1,0 +1,1149 @@
+# Full test suite: npm test, 2026-12-05T06:02:51Z
+
+> alolabs-agentos@1.0.0 test
+> vitest run
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v4.1.12 /home/user/alolabs_AI
+
+6:02:52 AM [vite] (ssr) warning: invalid import "../../src/app/api/${path}/route". A file extension must be included in the static part of the import. For example: import(`./foo/${bar}.js`).
+  Plugin: vite:dynamic-import-vars
+  File: /home/user/alolabs_AI/__tests__/integration/client-portal-separation.test.ts
+ ✓ __tests__/integration/client-portal-separation.test.ts (31 tests) 4509ms
+     ✓ executes a real quotation, client revision, final acceptance and project completion journey  1323ms
+     ✓ creates a client login no matter what the registration body asks for  311ms
+ ✓ __tests__/integration/ecosystem-e2e-protocols.test.ts (6 tests) 4822ms
+     ✓ routes Anthropic, OpenAI Chat (incl. streaming), OpenAI Responses (and 501 guard), and Gemini through unified gateway with persisted usage & audit  1573ms
+     ✓ reconciles all 30 supplied sources with 30 assets/licenses/reviews and immutable version pin/rollback  386ms
+stderr | __tests__/security/emergency-enforcement.test.ts > outbound workers > the unattended self-healing monitor does not recover anything during a stop
+[HealthMonitor] Not persisting health for unknown agent "agent-stop"
+[HealthMonitor] Not persisting health for unknown agent "agent-stop"
+[HealthMonitor] Not persisting health for unknown agent "agent-stop"
+
+stderr | __tests__/security/emergency-enforcement.test.ts > unattended self-healing pause > recovers nothing while the emergency state cannot be read
+[HealthMonitor] Not persisting health for unknown agent "agent-unreadable"
+[HealthMonitor] Not persisting health for unknown agent "agent-unreadable"
+[HealthMonitor] Not persisting health for unknown agent "agent-unreadable"
+
+stderr | __tests__/security/emergency-enforcement.test.ts > unattended self-healing pause > recovers nothing while a global stop is the only control engaged
+[HealthMonitor] Not persisting health for unknown agent "agent-global-stop"
+[HealthMonitor] Not persisting health for unknown agent "agent-global-stop"
+[HealthMonitor] Not persisting health for unknown agent "agent-global-stop"
+
+ ✓ __tests__/security/emergency-enforcement.test.ts (20 tests) 1008ms
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue
+[Queue Service] Socket.IO server running on port 45415
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue
+[Queue Service] Database connected
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > accepts work while queues run and refuses it while they are stopped
+[Queue Service] Client connected: NXlDn3WNTam8HchqAAAA
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > accepts work while queues run and refuses it while they are stopped
+[Queue Service] Job enqueued: cmxa0an9c003rponzpk993tgk (agentos.run) in "f03-socket"
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > accepts work while queues run and refuses it while they are stopped
+[Queue Service] Job enqueued: cmxa0annx0042ponzc6u4q9dc (agentos.run) in "f03-socket"
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > refuses GPU-class work while GPU jobs are stopped
+[Queue Service] Client disconnected: NXlDn3WNTam8HchqAAAA
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > refuses GPU-class work while GPU jobs are stopped
+[Queue Service] Client connected: iO5sroo1XNG9EttqAAAB
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > refuses GPU-class work while GPU jobs are stopped
+[Queue Service] Job enqueued: cmxa0anoq0049ponzetzwywac (agentos.run) in "f03-socket-gpu"
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > refuses work while the emergency state cannot be read
+[Queue Service] Client disconnected: iO5sroo1XNG9EttqAAAB
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > refuses work while the emergency state cannot be read
+[Queue Service] Client connected: 42csPYX6W2pgltHaAAAC
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > refuses work while the emergency state cannot be read
+[Queue Service] Client disconnected: 42csPYX6W2pgltHaAAAC
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > refuses work while the emergency state cannot be read
+[Queue Service] Client connected: 4X7WXUzVcCCrvFCbAAAD
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > refuses work while the emergency state cannot be read
+[Queue Service] Job enqueued: cmxa0aohb004bponzoaffowix (agentos.run) in "f03-socket-unavailable"
+
+stdout | __tests__/security/emergency-communication-stop.test.ts > F-03 · queue-service socket enqueue > refuses an unauthenticated socket whatever the emergency state
+[Queue Service] Client disconnected: 4X7WXUzVcCCrvFCbAAAD
+
+ ✓ __tests__/security/emergency-communication-stop.test.ts (26 tests) 3443ms
+     ✓ accepts work while queues run and refuses it while they are stopped  613ms
+     ✓ refuses GPU-class work while GPU jobs are stopped  529ms
+     ✓ refuses work while the emergency state cannot be read  527ms
+stderr | __tests__/api/route-hardening.test.ts > whatsapp webhook signature > accepts a correctly signed delivery
+WhatsApp client not configured
+
+ ✓ __tests__/api/route-hardening.test.ts (59 tests) 64ms
+ ✓ __tests__/integration/runtime-acceptance-failures.test.ts (26 tests) 2218ms
+     ✓ F-01 refuses to create a run without a real tenant  439ms
+stdout | __tests__/security/emergency-controls.test.ts > stop all is one transaction > rolls back every control when one of them fails part-way through
+prisma:error 
+Invalid `client.serverLog.create()` invocation in
+/home/user/alolabs_AI/src/lib/governance/emergency.ts:245:26
+
+  242   create: { key: definition.legacyKey, value: legacy, type: 'json' },
+  243 });
+  244 // The emergency panel lists activity from `ServerLog`; keep that feed working.
+→ 245 await client.serverLog.create(
+Foreign key constraint violated on the foreign key
+
+ ✓ __tests__/security/emergency-controls.test.ts (20 tests) 1123ms
+ ✓ __tests__/integration/crm-lead-followup.test.ts (23 tests) 4535ms
+     ✓ completes with exactly five drafts mapped to five source records and persists evidence  353ms
+     ✓ fails closed on a rejected CRM credential, a duplicate id and a malformed record  3100ms
+ ✓ __tests__/unit/lib/workforce-plan.test.ts (45 tests) 6097ms
+     ✓ is idempotent: a second run creates, updates and writes nothing  339ms
+     ✓ repairs a missing tenant access grant without changing the agent lifecycle  515ms
+     ✓ fails when an agent is attached to the wrong department  313ms
+     ✓ reports legacy unowned rows without treating them as tenant rows  310ms
+ ✓ src/__tests__/lib/diagram-design-gaps.test.ts (36 tests) 68ms
+ ✓ src/__tests__/lib/brand-system.test.ts (67 tests) 28ms
+ ✓ __tests__/integration/run-engine-behaviours.test.ts (7 tests) 1447ms
+ ✓ __tests__/integration/workforce-provisioning.test.ts (15 tests) 17349ms
+     ✓ provisions exactly 100 departments and 2,000 agents, all owned by the ALO tenant  3684ms
+     ✓ adds exactly 2,000 persistent employee identities idempotently without creating model workers  3510ms
+     ✓ is idempotent in the database: re-provisioning writes nothing and leaves row counts unchanged  614ms
+     ✓ verifier passes on the live database and reports lifecycle state without claiming operation  391ms
+     ✓ repairs drift in the database and never changes a verified-active lifecycle  952ms
+     ✓ refuses to overwrite a legacy agent in the database and reports the conflict  1081ms
+     ✓ isolates tenants: another company's agent and department are never counted or modified  981ms
+     ✓ survives a restart: a separate CLI process verifies and re-provisions the same state  2598ms
+     ✓ dry-run from a fresh process reports zero writes on an already-provisioned database  1505ms
+     ✓ activation audit joins by database id and scopes run evidence to the selected company  1028ms
+     ✓ requires company-scoped model usage plus successful reviews before Super Admin activation  312ms
+stderr | src/__tests__/api/oauth-flow.test.ts > GET /api/auth/oauth/[provider] — browser callback > redirects to /login?error when the provider token exchange fails
+OAuth callback error: OAuthFlowError: Failed to reach OAuth provider token endpoint: network down
+    at exchangeAuthorizationCode (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:141:11)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at completeOAuthCallback (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:322:18)
+    at Module.GET (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:507:22)
+    at /home/user/alolabs_AI/src/__tests__/api/oauth-flow.test.ts:413:22
+    at async file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20 {
+  status: 502
+}
+
+stderr | src/__tests__/api/oauth-flow.test.ts > POST /api/auth/oauth/[provider] — JSON callback > maps provider-side failures to 502
+OAuth callback error: OAuthFlowError: Failed to reach OAuth provider token endpoint: Failed to reach OAuth provider token endpoint: network down
+    at exchangeAuthorizationCode (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:141:11)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at completeOAuthCallback (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:322:18)
+    at Module.POST (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:607:20)
+    at /home/user/alolabs_AI/src/__tests__/api/oauth-flow.test.ts:477:18
+    at async file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20 {
+  status: 502
+}
+
+stderr | src/__tests__/api/oauth-flow.test.ts > POST /api/auth/oauth/[provider] — JSON callback > rejects unverified OAuth emails with 403 before account linking
+OAuth callback error: OAuthFlowError: OAuth provider email address is not verified.
+    at fetchProviderUserInfo (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:284:11)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at completeOAuthCallback (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:323:24)
+    at Module.POST (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:607:20)
+    at /home/user/alolabs_AI/src/__tests__/api/oauth-flow.test.ts:502:18
+    at async file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20 {
+  status: 403
+}
+
+stderr | src/__tests__/api/oauth-flow.test.ts > POST /api/auth/oauth/[provider] — JSON callback > rejects disabled accounts (isActive: false) with 403
+OAuth callback error: OAuthFlowError: Account is disabled
+    at completeOAuthCallback (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:367:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at Module.POST (/home/user/alolabs_AI/src/app/api/auth/oauth/[provider]/route.ts:607:20)
+    at /home/user/alolabs_AI/src/__tests__/api/oauth-flow.test.ts:516:18
+    at async file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20 {
+  status: 403
+}
+
+ ✓ src/__tests__/api/oauth-flow.test.ts (36 tests) 44ms
+stderr | __tests__/unit/lib/api-security.test.ts > secureRoute — validation > never leaks a stack trace on unexpected failures
+[secure-route] test read 651479d1-d070-4232-92b7-89ab2c7f3799 Error: connection string postgres://user:password@host/db
+    at /home/user/alolabs_AI/__tests__/unit/lib/api-security.test.ts:374:13
+    at /home/user/alolabs_AI/src/lib/api/secure-route.ts:637:28
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at /home/user/alolabs_AI/__tests__/unit/lib/api-security.test.ts:377:22
+    at async file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20
+
+ ✓ __tests__/unit/lib/api-security.test.ts (33 tests) 48ms
+ ✓ src/__tests__/lib/diagram-motion-import.test.ts (37 tests) 46ms
+ ✓ __tests__/integration/runtime-acceptance-behaviours.test.ts (15 tests) 1915ms
+     ✓ B-01 a run is durable before it is acknowledged  418ms
+ ✓ src/__tests__/technology-studio/security.integration.test.ts (6 tests) 1352ms
+ ✓ src/__tests__/lib/job-queue.test.ts (34 tests) 22ms
+ ✓ __tests__/security/ssrf-e2e.test.ts (45 tests) 37ms
+ ✓ __tests__/unit/governance-approvals.test.ts (22 tests) 18ms
+ ✓ src/__tests__/lib/cron-jobs.test.ts (34 tests) 67ms
+ ✓ __tests__/integration/phase1-secure-crud-routes.test.ts (8 tests) 1091ms
+ ✓ __tests__/unit/governance-policy-engine.test.ts (42 tests) 18ms
+stderr | __tests__/unit/command-agent.test.ts > Command Agent loop > runs the tool-calling loop through the company gateway and returns a trace
+[governance] failed to persist decision audit event: TypeError: Cannot read properties of undefined (reading 'create')
+    at writeAuditEvent (/home/user/alolabs_AI/src/lib/audit-events.ts:42:27)
+    at enforceGovernance (/home/user/alolabs_AI/src/lib/governance/runtime.ts:74:13)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at runCommandAgent (/home/user/alolabs_AI/src/lib/command-agent/agent.ts:311:28)
+    at /home/user/alolabs_AI/__tests__/unit/command-agent.test.ts:220:20
+    at async file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20
+
+ ✓ __tests__/unit/command-agent.test.ts (13 tests) 2368ms
+     ✓ runs the tool-calling loop through the company gateway and returns a trace  2195ms
+ ✓ __tests__/integration/phase6-ops-ssrf-tenant.test.ts (7 tests) 1262ms
+ ✓ __tests__/integration/backup-restore.test.ts (8 tests) 1572ms
+     ✓ preserves SQLite rows, private file bytes and tenant ownership metadata  330ms
+     ✓ runs the backup end to end on a BSD/macOS userland without GNU-only flags  472ms
+ ✓ __tests__/platform/fallback-engine.test.ts (12 tests) 851ms
+     ✓ does not use a remote model at all unless remote use is enabled  504ms
+     ✓ stops when the deadline is exceeded rather than looping over candidates  332ms
+ ✓ __tests__/integration/phase5-webhooks-social-gateway.test.ts (8 tests) 943ms
+ ✓ __tests__/security/autonomy-policy.test.ts (28 tests) 565ms
+ ✓ __tests__/lib/link-coverage.test.ts (17 tests) 53ms
+ ✓ __tests__/security/tenant-isolation.test.ts (12 tests) 894ms
+ ✓ __tests__/integration/orchestration-fanout.test.ts (12 tests) 353ms
+ ✓ __tests__/integration/phase4-auth-mfa-oauth.test.ts (4 tests) 2663ms
+     ✓ MFA setup emits Base32 secret, encrypts otpSecret, hashes backup codes, tolerates wrong code retries, consumes backup code once  685ms
+     ✓ password-change revokes all sessions, register enforces 12-char passwords, and portal users can manage sessions  813ms
+ ✓ __tests__/unit/lib/ai-router.test.ts (22 tests) 148ms
+ ✓ __tests__/unit/lib/voice/crm-intelligence-omni.test.ts (32 tests) 17ms
+ ✓ __tests__/unit/lib/security/file-validator.test.ts (41 tests) 14ms
+ ✓ __tests__/unit/lib/voice/eval-harness.test.ts (19 tests) 16ms
+ ✓ __tests__/unit/lib/voice/call-center-reality.test.ts (16 tests) 14ms
+ ✓ __tests__/unit/lib/voice/bangla-text.test.ts (29 tests) 16ms
+ ✓ src/__tests__/lib/validators.test.ts (30 tests) 17ms
+ ✓ src/__tests__/lib/diagram-design-and-marketing-kit.test.ts (63 tests) 117ms
+ ✓ src/__tests__/lib/session-manager.test.ts (8 tests) 22ms
+ ✓ __tests__/unit/scripts/workflow-audit-exit-status.test.ts (16 tests) 1486ms
+ ✓ __tests__/unit/scripts/check-lockfiles.test.ts (16 tests) 572ms
+ ✓ __tests__/api/security.test.ts (20 tests) 18ms
+ ✓ __tests__/api/whatsapp.test.ts (15 tests) 11ms
+stderr | __tests__/platform/http-guards.test.ts > platformRoute > turns an unexpected throw into a 500 without leaking the stack
+[platform] 12949bbf-d101-4476-ad41-c50b6c9b6335 unhandled: connection string postgres://user:hunter2@db/prod
+
+ ✓ __tests__/platform/http-guards.test.ts (18 tests) 33ms
+stderr | __tests__/api/email.test.ts > GET /api/email/accounts > should return 500 on database error
+Email accounts GET error: Error: DB error
+    at /home/user/alolabs_AI/__tests__/api/email.test.ts:147:44
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64
+
+ ✓ __tests__/api/email.test.ts (18 tests) 19ms
+ ✓ __tests__/integration/run-resume.test.ts (3 tests) 1108ms
+ ✓ __tests__/integration/ai-provider-config.test.ts (8 tests) 1154ms
+ ✓ __tests__/unit/ai-provider-openai-compatible.test.ts (9 tests) 3551ms
+     ✓ retries retryable upstream failures and then succeeds  1706ms
+     ✓ records every routing decision and fails over to another provider  1761ms
+ ✓ __tests__/unit/lib/auth-v2.test.ts (29 tests) 5149ms
+       ✓ should produce different hashes for the same password (salt)  484ms
+       ✓ should return true for a correct password  491ms
+       ✓ should return false for an incorrect password  483ms
+       ✓ should return false for an empty password against a hash  490ms
+       ✓ should be case-sensitive  737ms
+       ✓ should handle whitespace differences  726ms
+stderr | __tests__/integration/voice-conversation.test.ts > conversation open (AI identity disclosure) > answers the call and speaks a greeting carrying the disclosure
+[voice] recording start failed for call_1: __vite_ssr_import_0__.db.callEvent.findFirst is not a function
+
+stderr | __tests__/integration/voice-conversation.test.ts > conversation open (AI identity disclosure) > is idempotent on double-answer (returns the recorded opening)
+[voice] recording start failed for call_4: __vite_ssr_import_0__.db.callEvent.findFirst is not a function
+
+stderr | __tests__/integration/voice-conversation.test.ts > conversation turns + structural handoff > runs a normal turn: customer utterance persisted, agent reply persisted
+[voice] recording start failed for call_8: __vite_ssr_import_0__.db.callEvent.findFirst is not a function
+
+stderr | __tests__/integration/voice-conversation.test.ts > conversation turns + structural handoff > executes a MANDATORY handoff on the Bangla human request and schedules a callback task when nobody is available
+[voice] recording start failed for call_13: __vite_ssr_import_0__.db.callEvent.findFirst is not a function
+
+stderr | __tests__/integration/voice-conversation.test.ts > conversation turns + structural handoff > executes a MANDATORY handoff on the Bangla human request and schedules a callback task when nobody is available
+[voice] recording stop failed for call_13: __vite_ssr_import_0__.db.callEvent.findFirst is not a function
+
+stderr | __tests__/integration/voice-conversation.test.ts > conversation turns + structural handoff > ends the call with artifacts: transcript, summary, outcome
+[voice] recording start failed for call_25: __vite_ssr_import_0__.db.callEvent.findFirst is not a function
+
+stderr | __tests__/integration/voice-conversation.test.ts > conversation turns + structural handoff > ends the call with artifacts: transcript, summary, outcome
+[voice] recording stop failed for call_25: __vite_ssr_import_0__.db.callEvent.findFirst is not a function
+
+ ✓ __tests__/integration/voice-conversation.test.ts (7 tests) 42ms
+ ✓ __tests__/platform/providers.integration.test.ts (5 tests) 372ms
+ ✓ __tests__/unit/lib/agent-evolution-engine.test.ts (8 tests) 11ms
+ ✓ __tests__/unit/lib/secret-manager.test.ts (9 tests) 826ms
+ ✓ __tests__/api/route-authorization.test.ts (22 tests) 36ms
+ ✓ __tests__/security/cross-surface-tenant.test.ts (5 tests) 1087ms
+ ✓ __tests__/unit/ai-router-free-only-admin.test.ts (12 tests) 15ms
+Warning: A vi.hoisted() call in "/home/user/alolabs_AI/__tests__/unit/agentos-v1-gateway-gaps.test.ts" is not at the top level of the module. Although it appears nested, it will be hoisted and executed before any tests run. Move it to the top level to reflect its actual execution order. This will become an error in a future version.
+See: https://vitest.dev/guide/mocking/modules#how-it-works
+Warning: A vi.mock("@/lib/multi-tenant-ai/service") call in "/home/user/alolabs_AI/__tests__/unit/agentos-v1-gateway-gaps.test.ts" is not at the top level of the module. Although it appears nested, it will be hoisted and executed before any tests run. Move it to the top level to reflect its actual execution order. This will become an error in a future version.
+See: https://vitest.dev/guide/mocking/modules#how-it-works
+ ✓ __tests__/unit/agentos-v1-gateway-gaps.test.ts (11 tests) 27ms
+ ✓ __tests__/unit/lib/ecosystem-control-plane.test.ts (13 tests) 15ms
+ ✓ __tests__/unit/agentos-runs-pipeline.test.ts (6 tests) 22ms
+ ✓ __tests__/unit/scripts/ci-bun-audit.test.ts (17 tests) 165ms
+ ✓ __tests__/unit/lib/api-secure-crud.test.ts (18 tests) 33ms
+stdout | __tests__/integration/crm-staging-simulation.test.ts > controlled staging simulation (SIMULATED MODEL — not external proof) > becomes ready only after a real provider config is stored, registered and health-checked
+prisma:error 
+Invalid `db.auditLog.create()` invocation in
+/home/user/alolabs_AI/src/lib/ai-router/provider-admin.ts:478:21
+
+  475 // ─── Audit ──────────────────────────────────────────────────────────
+  476 
+  477 async function audit(actor: ProviderActor, action: string, details: Record<string, unknown>): Promise<void> {
+→ 478   await db.auditLog.create(
+Foreign key constraint violated on the foreign key
+
+stdout | __tests__/integration/crm-staging-simulation.test.ts > controlled staging simulation (SIMULATED MODEL — not external proof) > becomes ready only after a real provider config is stored, registered and health-checked
+prisma:error 
+Invalid `db.auditLog.create()` invocation in
+/home/user/alolabs_AI/src/lib/ai-router/provider-admin.ts:478:21
+
+  475 // ─── Audit ──────────────────────────────────────────────────────────
+  476 
+  477 async function audit(actor: ProviderActor, action: string, details: Record<string, unknown>): Promise<void> {
+→ 478   await db.auditLog.create(
+Foreign key constraint violated on the foreign key
+
+ ✓ __tests__/integration/crm-staging-simulation.test.ts (3 tests) 1506ms
+     ✓ reports execution NOT ready before a usable AI provider exists (registered-but-unhealthy does not count)  486ms
+ ✓ __tests__/unit/lib/api-auth-typed-errors.test.ts (19 tests) 28ms
+ ✓ __tests__/unit/ai-provider-unorouter-free.test.ts (10 tests) 26ms
+ ✓ __tests__/unit/lib/storage.test.ts (27 tests) 175ms
+ ✓ __tests__/api/autonomy-route.test.ts (11 tests) 894ms
+ ✓ __tests__/security/emergency-proxy-gate.test.ts (15 tests) 75ms
+ ✓ __tests__/unit/ai-provider-timeout-failover.test.ts (7 tests) 4096ms
+     ✓ serves the request from a healthy provider when another hangs  827ms
+     ✓ records the timeout as the failover reason  817ms
+     ✓ still fails cleanly when every provider hangs  406ms
+     ✓ fails over to a healthy provider when the selected one hangs mid-stream  1616ms
+ ✓ __tests__/unit/lib/chief-architect.test.ts (26 tests) 12ms
+ ✓ __tests__/unit/lib/integrations.test.ts (20 tests) 111ms
+ ✓ __tests__/unit/api/chat-route.test.ts (12 tests) 26ms
+ ✓ __tests__/unit/free-systems-integrations.test.ts (23 tests) 98ms
+stderr | __tests__/api/auth.test.ts > Auth API > POST /api/auth/login > should return 500 on unexpected error
+Login error: Error: DB crashed
+    at /home/user/alolabs_AI/__tests__/api/auth.test.ts:218:44
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64
+
+stderr | __tests__/api/auth.test.ts > Auth API > GET /api/auth/me > should return 500 on database error
+Me error: Error: DB error
+    at /home/user/alolabs_AI/__tests__/api/auth.test.ts:257:44
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64
+
+stderr | __tests__/api/auth.test.ts > Auth API > POST /api/auth/logout > should return 500 when deleteSessionToken throws
+Logout error: Error: DB error
+    at /home/user/alolabs_AI/__tests__/api/auth.test.ts:286:59
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20
+
+ ✓ __tests__/api/auth.test.ts (14 tests) 25ms
+ ✓ __tests__/security/emergency-campaigns.test.ts (7 tests) 2352ms
+     ✓ completes a campaign while no control is engaged  704ms
+     ✓ completes a campaign while no control is engaged  350ms
+ ✓ __tests__/unit/governance-runtime.test.ts (18 tests) 17ms
+stdout | __tests__/integration/job-queue-durability.test.ts > durable job queue (real SQLite database) > enqueue with an idempotency key never creates duplicates (sequential and concurrent)
+prisma:error 
+Invalid `db.queueItem.create()` invocation in
+/home/user/alolabs_AI/src/lib/job-queue.ts:268:37
+
+  265   : null;
+  266 
+  267 try {
+→ 268   const item = await db.queueItem.create(
+Unique constraint failed on the fields: (`idempotencyKey`)
+prisma:error 
+Invalid `db.queueItem.create()` invocation in
+/home/user/alolabs_AI/src/lib/job-queue.ts:268:37
+
+  265   : null;
+  266 
+  267 try {
+→ 268   const item = await db.queueItem.create(
+Unique constraint failed on the fields: (`idempotencyKey`)
+prisma:error 
+Invalid `db.queueItem.create()` invocation in
+/home/user/alolabs_AI/src/lib/job-queue.ts:268:37
+
+  265   : null;
+  266 
+  267 try {
+→ 268   const item = await db.queueItem.create(
+Unique constraint failed on the fields: (`idempotencyKey`)
+prisma:error 
+Invalid `db.queueItem.create()` invocation in
+/home/user/alolabs_AI/src/lib/job-queue.ts:268:37
+
+  265   : null;
+  266 
+  267 try {
+→ 268   const item = await db.queueItem.create(
+Unique constraint failed on the fields: (`idempotencyKey`)
+prisma:error 
+Invalid `db.queueItem.create()` invocation in
+/home/user/alolabs_AI/src/lib/job-queue.ts:268:37
+
+  265   : null;
+  266 
+  267 try {
+→ 268   const item = await db.queueItem.create(
+Unique constraint failed on the fields: (`idempotencyKey`)
+prisma:error 
+Invalid `db.queueItem.create()` invocation in
+/home/user/alolabs_AI/src/lib/job-queue.ts:268:37
+
+  265   : null;
+  266 
+  267 try {
+→ 268   const item = await db.queueItem.create(
+Unique constraint failed on the fields: (`idempotencyKey`)
+prisma:error 
+Invalid `db.queueItem.create()` invocation in
+/home/user/alolabs_AI/src/lib/job-queue.ts:268:37
+
+  265   : null;
+  266 
+  267 try {
+→ 268   const item = await db.queueItem.create(
+Unique constraint failed on the fields: (`idempotencyKey`)
+
+ ✓ __tests__/integration/job-queue-durability.test.ts (11 tests) 1215ms
+ ✓ __tests__/api/super-admin-command.test.ts (14 tests) 33ms
+ ✓ __tests__/integration/phase3-auth-proxy-v1.test.ts (3 tests) 1165ms
+stderr | __tests__/integration/mysql-compatibility.test.ts
+[mysql-compatibility] SKIPPED — MYSQL_TEST_URL is not set. These cases verify real MySQL behaviour and did not run. CI sets this via the free `services: mysql` container in .github/workflows/mysql.yml.
+
+ ↓ __tests__/integration/mysql-compatibility.test.ts (15 tests | 15 skipped)
+stderr | __tests__/api/public-contact.test.ts > POST /api/public/contact — persistence failure > returns 502 and tells the caller to email the house address when the database write fails
+[contact] failed to record enquiry Error: db unavailable
+    at /home/user/alolabs_AI/__tests__/api/public-contact.test.ts:251:41
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64
+
+ ✓ __tests__/api/public-contact.test.ts (13 tests) 20ms
+ ✓ __tests__/unit/lib/github-assess.test.ts (12 tests) 38ms
+ ✓ __tests__/unit/ai-router-free-only-mode.test.ts (7 tests) 10ms
+ ✓ __tests__/unit/public-page.test.ts (11 tests) 40ms
+ ✓ __tests__/api/runs.test.ts (13 tests) 19ms
+ ✓ __tests__/unit/lib/ecosystem-stack.test.ts (19 tests) 43ms
+ ✓ __tests__/platform/error-classifier.test.ts (21 tests) 11ms
+stderr | __tests__/integration/voice-campaigns.test.ts > dialing through the call service (sandbox) > endCall meters usage and stamps disposition once
+[voice] recording start failed for call-1: __vite_ssr_import_0__.db.callEvent.findFirst is not a function
+
+stderr | __tests__/integration/voice-campaigns.test.ts > dialing through the call service (sandbox) > endCall meters usage and stamps disposition once
+[voice] finalizeCallArtifacts failed for call call-1: __vite_ssr_import_0__.db.callEvent.findMany is not a function
+
+stderr | __tests__/integration/voice-campaigns.test.ts > dialing through the call service (sandbox) > endCall meters usage and stamps disposition once
+[voice] recording stop failed for call-1: __vite_ssr_import_0__.db.callEvent.findFirst is not a function
+
+ ✓ __tests__/integration/voice-campaigns.test.ts (9 tests) 111ms
+stderr | __tests__/unit/command-session-store.test.ts > persistence failure is reported, not hidden > append returns false when the write fails
+[command-agent] turn persist failed: storage down
+
+stderr | __tests__/unit/command-session-store.test.ts > persistence failure is reported, not hidden > conversation creation returns null when the write fails
+[command-agent] conversation create failed: storage down
+
+stderr | __tests__/unit/command-session-store.test.ts > persistence failure is reported, not hidden > clear returns 0 when the delete fails and does not throw
+[command-agent] clear failed: storage down
+
+ ✓ __tests__/unit/command-session-store.test.ts (10 tests) 14ms
+ ✓ __tests__/security/quota-concurrency.test.ts (14 tests) 6117ms
+     ✓ admits exactly `limit` of a 50-request burst  678ms
+     ✓ never lets usage pass the limit under repeated bursts  498ms
+     ✓ charges multiple units atomically and refuses the overshoot  407ms
+     ✓ refuses at the exact boundary  401ms
+     ✓ refuses when the entitlement is already exhausted  406ms
+     ✓ treats a zero limit as unmetered  398ms
+     ✓ does not charge a suspended entitlement  411ms
+     ✓ reports remaining consistently with readQuota  420ms
+     ✓ clamps so a double release cannot go negative  392ms
+     ✓ off mode neither charges nor refuses  442ms
+     ✓ audit mode allows the request but charges nothing, and records the event  420ms
+     ✓ enforce mode refuses at quota  408ms
+     ✓ does not grant a second quota when two requests roll the same stale window  435ms
+     ✓ leaves a null window alone rather than resetting a migrated row  399ms
+ ✓ __tests__/unit/lib/context-engine.test.ts (7 tests) 20ms
+ ✓ __tests__/unit/lib/ai-workforce-execution-engine.test.ts (6 tests) 15ms
+ ✓ __tests__/unit/lib/production-database.test.ts (25 tests) 13ms
+ ✓ src/__tests__/lib/auth.test.ts (7 tests) 756ms
+       ✓ uses bcrypt and verifies only the matching password  741ms
+ ✓ __tests__/integration/apply-environment-script.test.ts (10 tests) 3194ms
+     ✓ refuses a payload for another project or environment  406ms
+     ✓ rejects a malformed payload instead of writing a partial environment  403ms
+     ✓ validates without writing in --dry-run and --check  443ms
+     ✓ fails when the reload or health command fails, and says which  533ms
+ ✓ __tests__/security/emergency-state-loader.test.ts (10 tests) 557ms
+stderr | __tests__/api/auth-login.test.ts > POST /api/auth/login > should return 500 on unexpected error
+Login error: Error: DB crashed
+    at /home/user/alolabs_AI/__tests__/api/auth-login.test.ts:234:42
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64
+
+ ✓ __tests__/api/auth-login.test.ts (9 tests) 21ms
+stderr | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > refuses to run without COMPANY_ID and writes nothing
+COMPANY_ID is required. This script will not guess a tenant.
+
+stderr | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > writes nothing for an unknown tenant
+No company with id "cmp_missing". Nothing was written.
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > creates the three Bangla profiles with real configuration
+Tenant: Tenant A (cmp_a)
+Status: draft
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > creates the three Bangla profiles with real configuration
+  created    Bangla Customer Support Agent v1
+  created    Bangla Admissions Information Agent v1
+  created    Bangla General Inquiry Agent v1
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > records version 1 for every created agent
+Tenant: Tenant A (cmp_a)
+Status: draft
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > records version 1 for every created agent
+  created    Bangla Customer Support Agent v1
+  created    Bangla Admissions Information Agent v1
+  created    Bangla General Inquiry Agent v1
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > is idempotent: a second run creates no duplicates and bumps no version
+Tenant: Tenant A (cmp_a)
+Status: draft
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > is idempotent: a second run creates no duplicates and bumps no version
+  created    Bangla Customer Support Agent v1
+  created    Bangla Admissions Information Agent v1
+  created    Bangla General Inquiry Agent v1
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > is idempotent: a second run creates no duplicates and bumps no version
+Tenant: Tenant A (cmp_a)
+Status: draft
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > is idempotent: a second run creates no duplicates and bumps no version
+  unchanged  Bangla Customer Support Agent
+  unchanged  Bangla Admissions Information Agent
+  unchanged  Bangla General Inquiry Agent
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > records a new version only when the configuration actually changed
+Tenant: Tenant A (cmp_a)
+Status: draft
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > records a new version only when the configuration actually changed
+  created    Bangla Customer Support Agent v1
+  created    Bangla Admissions Information Agent v1
+  created    Bangla General Inquiry Agent v1
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > records a new version only when the configuration actually changed
+Tenant: Tenant A (cmp_a)
+Status: active
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > records a new version only when the configuration actually changed
+  updated    Bangla Customer Support Agent v2
+  updated    Bangla Admissions Information Agent v2
+  updated    Bangla General Inquiry Agent v2
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > never writes call, transcript, summary or usage rows
+Tenant: Tenant A (cmp_a)
+Status: draft
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > never writes call, transcript, summary or usage rows
+  created    Bangla Customer Support Agent v1
+  created    Bangla Admissions Information Agent v1
+  created    Bangla General Inquiry Agent v1
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > writes nothing in DRY_RUN mode
+Tenant: Tenant A (cmp_a)
+Status: draft  [DRY RUN — no writes]
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > writes nothing in DRY_RUN mode
+  created    Bangla Customer Support Agent
+  created    Bangla Admissions Information Agent
+  created    Bangla General Inquiry Agent
+Dry run complete — nothing was written.
+
+stderr | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > rejects an invalid AGENT_STATUS instead of writing it
+AGENT_STATUS must be one of draft, testing, active, paused, retired (got "production-ready").
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > keeps two tenants isolated
+Tenant: Tenant A (cmp_a)
+Status: draft
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > keeps two tenants isolated
+  created    Bangla Customer Support Agent v1
+  created    Bangla Admissions Information Agent v1
+  created    Bangla General Inquiry Agent v1
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > keeps two tenants isolated
+Tenant: Tenant B (cmp_b)
+Status: draft
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > keeps two tenants isolated
+  created    Bangla Customer Support Agent v1
+  created    Bangla Admissions Information Agent v1
+  created    Bangla General Inquiry Agent v1
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > keeps two tenants isolated
+Tenant: Tenant A (cmp_a)
+Status: draft
+
+stdout | __tests__/unit/lib/voice/bangla-agent-seed.test.ts > Bangla voice-agent seed > keeps two tenants isolated
+  unchanged  Bangla Customer Support Agent
+  unchanged  Bangla Admissions Information Agent
+  unchanged  Bangla General Inquiry Agent
+
+ ✓ __tests__/unit/lib/voice/bangla-agent-seed.test.ts (10 tests) 467ms
+ ✓ __tests__/components/panels/link-coverage-panel.test.tsx (8 tests) 1192ms
+     ✓ renders the verified totals from the API  309ms
+     ✓ filters rows by the search box  320ms
+ ✓ __tests__/api/free-tier-quota-tracker.test.ts (16 tests) 33ms
+ ✓ __tests__/unit/lib/s3-client.test.ts (9 tests) 90ms
+ ✓ src/__tests__/lib/session-keyspace.test.ts (5 tests) 19ms
+ ✓ __tests__/lib/voice/speech-health-liveness.test.ts (8 tests) 60ms
+ ✓ __tests__/unit/agentos-v1-auth.test.ts (11 tests) 26ms
+ ✓ __tests__/api/agents.test.ts (12 tests) 15ms
+ ✓ src/__tests__/lib/session-audience.test.ts (11 tests) 39ms
+stderr | __tests__/unit/lib/chat/super-admin-conversation-store.test.ts > super admin conversation store > reports persistence failure instead of throwing
+[super-chat] Failed to persist turn: db down
+
+ ✓ __tests__/unit/lib/chat/super-admin-conversation-store.test.ts (8 tests) 9ms
+ ✓ __tests__/unit/supervisor-tools.test.ts (9 tests) 13ms
+ ✓ __tests__/unit/lib/security/session-manager.test.ts (7 tests) 22ms
+ ✓ __tests__/api/media.test.ts (12 tests) 11ms
+ ✓ __tests__/integration/phase8-ratelimit-tools-services.test.ts (4 tests) 870ms
+stderr | __tests__/unit/command-run-store.test.ts > startCommandRun > returns null instead of failing the command when storage is down
+[command-agent] run create failed: storage down
+
+stderr | __tests__/unit/command-run-store.test.ts > createEventCollector > sequences events and survives a throwing sink
+[command-agent] event sink failed: consumer down
+
+ ✓ __tests__/unit/command-run-store.test.ts (7 tests) 14ms
+ ✓ __tests__/unit/lib/social-links.test.ts (23 tests) 11ms
+ ✓ __tests__/unit/lib/operator-notifications.test.ts (8 tests) 12ms
+stderr | __tests__/integration/agent-health-integrity.test.ts > AgentHealth identity + db-integrity-audit (real SQLite database) > health monitor persists AgentHealth.agentId = Agent.id when given the business key
+[HealthMonitor] Not persisting health for unknown agent "AGENT-DOES-NOT-EXIST"
+[HealthMonitor] Not persisting health for unknown agent "AGENT-DOES-NOT-EXIST"
+
+(node:19767) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ __tests__/integration/agent-health-integrity.test.ts (5 tests) 4025ms
+     ✓ health monitor persists AgentHealth.agentId = Agent.id when given the business key  325ms
+     ✓ integrity audit passes on a clean database and checks every schema relation  697ms
+     ✓ detects legacy orphans, remaps those matching a business key, and quarantines the rest explicitly  2249ms
+     ✓ generates one table per model in prisma/schema.prisma  340ms
+ ✓ __tests__/unit/lib/security/csrf.test.ts (20 tests) 14ms
+stderr | __tests__/api/research-analyze.test.ts > POST /api/research/analyze > refuses to fetch when the request cannot be audited
+[Research] request audit failed: Error: audit down
+    at /home/user/alolabs_AI/__tests__/api/research-analyze.test.ts:95:37
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64
+
+ ✓ __tests__/api/research-analyze.test.ts (10 tests) 35ms
+ ✓ __tests__/api/metrics-label-filter.test.ts (9 tests) 1034ms
+ ✓ __tests__/unit/lib/voice/consent.test.ts (24 tests) 31ms
+ ✓ __tests__/unit/lib/seo/structured-data.test.ts (19 tests) 16ms
+ ✓ __tests__/unit/lib/envelope-secrets.test.ts (15 tests) 20ms
+stderr | __tests__/api/storage.test.ts > DELETE /api/storage/files > should return 500 on storage error
+[DELETE /api/storage/files] Error: File not found
+    at /home/user/alolabs_AI/__tests__/api/storage.test.ts:179:41
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)
+    at file:///home/user/alolabs_AI/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64
+
+ ✓ __tests__/api/storage.test.ts (8 tests) 12ms
+ ✓ __tests__/unit/components/dark-chrome.test.tsx (10 tests) 309ms
+ ✓ __tests__/unit/lib/multi-tenant-ai-policy.test.ts (7 tests) 7ms
+ ✓ __tests__/api/agent-execute-autonomy.test.ts (6 tests) 1104ms
+ ✓ __tests__/api/company-integrations.test.ts (8 tests) 44ms
+stderr | __tests__/integration/realtime-compatibility.test.ts > supports a user-id verifier and /realtime path without granting tenant authority, and fails closed after revocation
+[Realtime] socket action rejected
+
+ ✓ __tests__/integration/realtime-compatibility.test.ts (3 tests) 78ms
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes both queues when no control is engaged
+[AgentOS] datasource provider=sqlite
+[AgentOS worker] starting durable queue worker
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes both queues when no control is engaged
+[AgentOS worker] AI providers registered: (none — configuration required)
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes both queues when no control is engaged
+[AgentOS worker] agent scheduler wired to runtime engine; self-healing monitor started
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes no queue at all during a global stop
+[AgentOS] datasource provider=sqlite
+[AgentOS worker] starting durable queue worker
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes no queue at all during a global stop
+[AgentOS worker] AI providers registered: (none — configuration required)
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes no queue at all during a global stop
+[AgentOS worker] agent scheduler wired to runtime engine; self-healing monitor started
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes no queue at all during a queue stop
+[AgentOS] datasource provider=sqlite
+[AgentOS worker] starting durable queue worker
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes no queue at all during a queue stop
+[AgentOS worker] AI providers registered: (none — configuration required)
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes no queue at all during a queue stop
+[AgentOS worker] agent scheduler wired to runtime engine; self-healing monitor started
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes no queue at all during an unreadable emergency state
+[AgentOS] datasource provider=sqlite
+[AgentOS worker] starting durable queue worker
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes no queue at all during an unreadable emergency state
+[AgentOS worker] AI providers registered: (none — configuration required)
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > processes no queue at all during an unreadable emergency state
+[AgentOS worker] agent scheduler wired to runtime engine; self-healing monitor started
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > resumes both queues on the next poll once the stop is lifted
+[AgentOS] datasource provider=sqlite
+[AgentOS worker] starting durable queue worker
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > resumes both queues on the next poll once the stop is lifted
+[AgentOS worker] AI providers registered: (none — configuration required)
+
+stdout | __tests__/security/emergency-worker-loop.test.ts > AgentOS worker poll loop under emergency controls > resumes both queues on the next poll once the stop is lifted
+[AgentOS worker] agent scheduler wired to runtime engine; self-healing monitor started
+
+ ✓ __tests__/security/emergency-worker-loop.test.ts (5 tests) 34ms
+ ✓ __tests__/api/social-analytics.test.ts (12 tests) 25ms
+ ✓ __tests__/unit/lib/token-guard.test.ts (10 tests) 13ms
+ ✓ __tests__/unit/ai-router-free-only-env-alignment.test.ts (5 tests) 8ms
+ ✓ __tests__/unit/socket-internal-auth.test.ts (9 tests) 11ms
+ ✓ __tests__/unit/lib/governance/database-time.test.ts (17 tests) 13ms
+ ✓ __tests__/api/p0-response-sanitization.test.ts (18 tests) 13ms
+ ✓ src/__tests__/lib/internal-url.test.ts (23 tests) 10ms
+ ✓ __tests__/unit/ci-paid-services.test.ts (37 tests) 128ms
+ ✓ __tests__/api/social.test.ts (8 tests) 37ms
+stderr | __tests__/security/rate-limit-shared.test.ts > cross-replica sharing (requires a real Redis) > does not grant a fresh window to a new module instance
+[rate-limit] SKIPPED cross-replica assertion: no reachable Redis. The shared-store property is NOT verified by this run.
+
+ ✓ __tests__/security/rate-limit-shared.test.ts (7 tests) 130ms
+ ✓ __tests__/unit/lib/operator-intents.test.ts (17 tests) 12ms
+ ✓ __tests__/security/ssrf-pinned-transport.test.ts (7 tests) 70ms
+stdout | __tests__/security/tenant-migration.test.ts > AiWorkspace companyId backfill > the FK refuses a workspace pointing at a non-existent company
+prisma:error 
+Invalid `real.db.aiWorkspace.create()` invocation in
+/home/user/alolabs_AI/__tests__/security/tenant-migration.test.ts:138:27
+
+  135 
+  136 it('the FK refuses a workspace pointing at a non-existent company', async () => {
+  137   await expect(
+→ 138     real.db.aiWorkspace.create(
+Foreign key constraint violated on the foreign key
+
+stdout | __tests__/security/tenant-migration.test.ts > AiWorkspace companyId backfill > ON DELETE RESTRICT prevents deleting a company that owns workspaces
+prisma:error 
+Invalid `expect(real.db.company.delete()` invocation in
+/home/user/alolabs_AI/__tests__/security/tenant-migration.test.ts:148:34
+
+  145 // Foreign keys are ON in the harness; this is the exact protection we asked
+  146 // for in step 1. A Cascade here would delete every workspace, run and
+  147 // conversation belonging to a company in one statement.
+→ 148 await expect(real.db.company.delete(
+Foreign key constraint violated on the foreign key
+
+ ✓ __tests__/security/tenant-migration.test.ts (10 tests) 613ms
+ ✓ __tests__/unit/lib/backup-status.test.ts (15 tests) 27ms
+ ✓ __tests__/integration/production-secrets-validation.test.ts (9 tests) 80ms
+ ✓ __tests__/unit/lib/voice/speech-orchestrator.test.ts (12 tests) 11ms
+ ✓ __tests__/api/enterprise-agent-chat.test.ts (3 tests) 19ms
+ ✓ __tests__/unit/lib/tool-loop.test.ts (4 tests) 8ms
+ ✓ __tests__/unit/lib/media-generation.test.ts (16 tests) 11ms
+ ✓ __tests__/unit/lib/security/rate-limiter.test.ts (14 tests) 11ms
+ ✓ src/__tests__/lib/proxy-jwt-auth.test.ts (8 tests) 33ms
+ ✓ __tests__/api/f4-role-migration-capabilities.test.ts (12 tests) 10ms
+ ✓ __tests__/unit/lib/solutions.test.ts (11 tests) 13ms
+ ✓ __tests__/unit/site-doctor.test.ts (5 tests) 4518ms
+     ✓ classifies a 404 as degraded and a 5xx as unreachable  3006ms
+     ✓ escalates when a previously failing target keeps failing after the retry  1503ms
+ ✓ __tests__/security/ops-environment-apply.test.ts (9 tests) 25ms
+ ✓ __tests__/unit/public-copy-policy.test.ts (5 tests) 17ms
+ ✓ __tests__/unit/lib/tool-policy.test.ts (21 tests) 12ms
+ ✓ __tests__/unit/lib/ai-provider-catalog.test.ts (8 tests) 32ms
+ ✓ __tests__/unit/agentos-workflow-engine.test.ts (6 tests) 17ms
+ ✓ __tests__/unit/lib/ai-employee-identities.test.ts (7 tests) 233ms
+ ✓ src/__tests__/technology-studio/validation.test.ts (13 tests) 16ms
+ ✓ __tests__/api/auth-mfa-verify.test.ts (2 tests) 13ms
+ ✓ __tests__/unit/lib/browser-navigation-guard.test.ts (40 tests) 14ms
+ ✓ __tests__/unit/store/app.test.ts (11 tests) 10ms
+ ✓ __tests__/security/request-ip.test.ts (17 tests) 20ms
+ ✓ __tests__/unit/lib/learning-engine.test.ts (4 tests) 12ms
+ ✓ __tests__/platform/stale-health-availability.test.ts (1 test) 665ms
+ ✓ src/__tests__/agent-runtime/resource-admission.test.ts (8 tests) 7ms
+ ✓ src/__tests__/lib/weekly-discovery.test.ts (9 tests) 29ms
+ ✓ __tests__/components/panels/super-admin-ecosystem-hub.test.tsx (2 tests) 376ms
+ ✓ __tests__/api/departments.test.ts (6 tests) 10ms
+ ✓ __tests__/api/ecosystem.test.ts (9 tests) 39ms
+ ✓ __tests__/unit/lib/backup-dump.test.ts (13 tests) 12ms
+ ✓ __tests__/unit/lib/voice/telephony-config.test.ts (13 tests) 23ms
+ ✓ __tests__/security/factory-build-requests-tenant.test.ts (4 tests) 662ms
+ ✓ __tests__/api/command-agent-stream.test.ts (4 tests) 20ms
+ ✓ __tests__/components/portal/industry-page.test.tsx (2 tests) 692ms
+     ✓ persists an industry profile and sends business goals and challenges to recommendations  614ms
+ ✓ __tests__/unit/shared-helper-contracts.test.ts (6 tests) 29ms
+ ✓ __tests__/unit/agentos-configuration-required.test.ts (2 tests) 26ms
+ ✓ __tests__/unit/lib/model-tiers.test.ts (13 tests) 10ms
+ ✓ __tests__/unit/ai-router-free-routing.test.ts (2 tests) 7ms
+ ✓ __tests__/unit/lib/voice/campaign-lifecycle.test.ts (15 tests) 9ms
+ ✓ __tests__/security/approval-tenant.test.ts (4 tests) 931ms
+     ✓ refuses when the reviewer belongs to a different company  302ms
+stderr | __tests__/components/panels/dashboard-panel.test.tsx > WebCrmDashboard (dashboard panel) > should render without crashing
+An update to WebCrmDashboard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to WebCrmDashboard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to WebCrmDashboard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | __tests__/components/panels/dashboard-panel.test.tsx > WebCrmDashboard (dashboard panel) > should render without crashing
+An update to WebCrmDashboard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ __tests__/components/panels/dashboard-panel.test.tsx (5 tests) 208ms
+ ✓ __tests__/api/agent-intelligence-tenant.test.ts (4 tests) 7ms
+ ✓ __tests__/api/integrations-catalog.test.ts (5 tests) 19ms
+ ✓ __tests__/security/ops-backup-ingest.test.ts (10 tests) 24ms
+ ✓ __tests__/unit/lib/projects.test.ts (8 tests) 8ms
+ ✓ __tests__/unit/lib/voice/dialer-quotas.test.ts (12 tests) 9ms
+ ✓ __tests__/unit/super-admin-service-registry.test.ts (10 tests) 9ms
+ ✓ __tests__/api/command-agent.test.ts (7 tests) 21ms
+ ✓ __tests__/api/role-migration.test.ts (11 tests) 9ms
+ ✓ __tests__/api/storage-file-download.test.ts (7 tests) 12ms
+ ✓ __tests__/security/system-operation.test.ts (8 tests) 570ms
+ ✓ __tests__/api/enterprise-stats.test.ts (2 tests) 13ms
+ ✓ __tests__/unit/agentos-artifacts.test.ts (6 tests) 8ms
+ ✓ __tests__/components/enterprise/home-experience.test.tsx (7 tests) 1226ms
+     ✓ shows the company story and links the hero CTAs to the right places  432ms
+ ✓ __tests__/unit/lib/multi-agent-orchestrator-persistence.test.ts (3 tests) 13ms
+ ✓ __tests__/lib/voice/audio-concat.test.ts (14 tests) 15ms
+ ✓ src/__tests__/technology-studio/lifecycle.test.ts (8 tests) 15ms
+stderr | __tests__/components/panels/agents-registry-panel.test.tsx > AgentsRegistryPanel > should render without crashing
+An update to AgentsRegistryPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to AgentsRegistryPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to AgentsRegistryPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+stderr | __tests__/components/panels/agents-registry-panel.test.tsx > AgentsRegistryPanel > should render without crashing
+An update to AgentsRegistryPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ __tests__/components/panels/agents-registry-panel.test.tsx (6 tests) 585ms
+ ✓ __tests__/unit/server-session-page.test.ts (8 tests) 10ms
+ ✓ __tests__/security/legacy-routes-tenant.test.ts (7 tests) 611ms
+ ✓ __tests__/unit/client-service-catalogue.test.ts (5 tests) 48ms
+ ✓ __tests__/unit/agentos-planner.test.ts (9 tests) 8ms
+ ✓ __tests__/unit/lib/workforce-employee-profile.test.ts (6 tests) 319ms
+ ✓ __tests__/unit/lib/voice/webhook-security.test.ts (9 tests) 8ms
+ ✓ __tests__/unit/lib/voice/routing.test.ts (13 tests) 24ms
+ ✓ __tests__/unit/lib/api-gateway.test.ts (15 tests) 12ms
+ ✓ src/__tests__/lib/free-provider-specs.test.ts (10 tests) 10ms
+ ✓ __tests__/api/enterprise-activity.test.ts (4 tests) 17ms
+stderr | __tests__/unit/integration-url-guard.test.ts > guardedFetch > never opens a socket for a blocked target
+[db] PRISMA_SQLITE_ADAPTER is not set; using the node:sqlite adapter for a SQLite URL. Set PRISMA_SQLITE_ADAPTER=1 to make this explicit and silence this warning.
+
+stdout | __tests__/unit/integration-url-guard.test.ts > guardedFetch > never opens a socket for a blocked target
+prisma:error 
+Invalid `db.auditLog.create()` invocation in
+/home/user/alolabs_AI/src/lib/integrations/types.ts:196:25
+
+  193 const blockedReason = guard.reason ?? dnsReason ?? 'Blocked by SSRF policy';
+  194 // ─── SSRF REGRESSION PROTECTION: Audit blocked attempts ──────────────────
+  195 try {
+→ 196   await db.auditLog.create(
+The table `main.AuditLog` does not exist in the current database.
+
+(node:23309) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ __tests__/unit/integration-url-guard.test.ts (29 tests) 189ms
+ ✓ __tests__/unit/lib/ai-router/ollama-endpoint-normalisation.test.ts (8 tests) 11ms
+ ✓ __tests__/api/command-agent-runs.test.ts (6 tests) 15ms
+ ✓ __tests__/unit/sitemap.test.ts (5 tests) 8ms
+stderr | __tests__/api/metrics-client.test.ts > POST /api/metrics/client > accepts a valid beacon and returns 204
+[metrics/client] {"kind":"error","component":"Panel","event":"fetch_failed","companyId":"company-1","userId":"user-1","at":"2026-12-05T06:07:32.052Z"}
+
+ ✓ __tests__/api/metrics-client.test.ts (6 tests) 130ms
+ ✓ __tests__/api/f8-idempotency.test.ts (8 tests) 7ms
+ ✓ src/__tests__/lib/api-client.test.ts (5 tests) 12ms
+ ✓ __tests__/api/f6-webhook-delivery-tenant-isolation.test.ts (9 tests) 6ms
+ ✓ __tests__/api/super-admin-link-coverage.test.ts (6 tests) 172ms
+ ✓ __tests__/unit/lib/free-resources.test.ts (8 tests) 12ms
+ ✓ src/__tests__/components/design-icons-terminal-api.test.tsx (5 tests) 245ms
+stderr | __tests__/integration/redis-real-workers.test.ts
+[redis-real-workers] SKIPPED: REDIS_URL is not set; real Redis behavior is not verified.
+
+ ↓ __tests__/integration/redis-real-workers.test.ts (3 tests | 3 skipped)
+ ✓ __tests__/unit/agentos-v1-boundaries.test.ts (3 tests) 8ms
+ ✓ __tests__/unit/lib/tools-registry.test.ts (4 tests) 198ms
+ ✓ __tests__/unit/lib/voice/gap-closure-round2.test.ts (8 tests) 21ms
+ ✓ __tests__/unit/ai-provider-openrouter-free.test.ts (2 tests) 10ms
+ ✓ __tests__/api/ai-research-service.test.ts (5 tests) 150ms
+ ✓ __tests__/unit/scripts/validate-environment.test.ts (5 tests) 7ms
+ ✓ __tests__/components/voice/voice-panels-render.test.tsx (8 tests) 404ms
+ ✓ __tests__/unit/lib/voice/call-state.test.ts (9 tests) 7ms
+ ✓ src/__tests__/lib/free-only-mode.test.ts (12 tests) 9ms
+ ✓ __tests__/unit/lib/voice/turn-taking.test.ts (11 tests) 7ms
+ ✓ __tests__/unit/lib/voice/telephony.test.ts (9 tests) 8ms
+ ✓ __tests__/api/models.test.ts (5 tests) 8ms
+ ✓ __tests__/unit/agent-factory-guard.test.ts (9 tests) 6ms
+stderr | __tests__/integration/registered-queue-handlers.test.ts > only runs explicitly registered types, using durable claims; leaves core queues to the app
+[Queue] transition notification failed
+
+ ✓ __tests__/integration/registered-queue-handlers.test.ts (2 tests) 605ms
+ ✓ __tests__/unit/lib/ai-employee-runtime-policy.test.ts (4 tests) 10ms
+ ✓ __tests__/unit/integration-contracts.test.ts (4 tests) 12ms
+stderr | __tests__/unit/integration-helpers-regression.test.ts > integrations helper block is exported and executable > guardedFetch refuses a loopback target before any network call
+[db] PRISMA_SQLITE_ADAPTER is not set; using the node:sqlite adapter for a SQLite URL. Set PRISMA_SQLITE_ADAPTER=1 to make this explicit and silence this warning.
+
+stdout | __tests__/unit/integration-helpers-regression.test.ts > integrations helper block is exported and executable > guardedFetch refuses a loopback target before any network call
+prisma:error 
+Invalid `db.auditLog.create()` invocation in
+/home/user/alolabs_AI/src/lib/integrations/types.ts:196:25
+
+  193 const blockedReason = guard.reason ?? dnsReason ?? 'Blocked by SSRF policy';
+  194 // ─── SSRF REGRESSION PROTECTION: Audit blocked attempts ──────────────────
+  195 try {
+→ 196   await db.auditLog.create(
+The table `main.AuditLog` does not exist in the current database.
+
+stdout | __tests__/unit/integration-helpers-regression.test.ts > integrations helper block is exported and executable > guardedFetch refuses the cloud metadata address
+prisma:error 
+Invalid `db.auditLog.create()` invocation in
+/home/user/alolabs_AI/src/lib/integrations/types.ts:196:25
+
+  193 const blockedReason = guard.reason ?? dnsReason ?? 'Blocked by SSRF policy';
+  194 // ─── SSRF REGRESSION PROTECTION: Audit blocked attempts ──────────────────
+  195 try {
+→ 196   await db.auditLog.create(
+The table `main.AuditLog` does not exist in the current database.
+
+(node:24365) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ __tests__/unit/integration-helpers-regression.test.ts (7 tests) 127ms
+ ✓ __tests__/unit/agent-skills.test.ts (5 tests) 228ms
+ ✓ __tests__/unit/industry-recommendations.test.ts (4 tests) 22ms
+ ✓ __tests__/api/f7-rate-limit-per-key.test.ts (6 tests) 7ms
+ ✓ __tests__/unit/lib/email-tracking.test.ts (9 tests) 8ms
+ ✓ __tests__/unit/lib/provider-environment-defaults.test.ts (6 tests) 11ms
+ ✓ __tests__/unit/lib/voice/billing.test.ts (9 tests) 8ms
+ ✓ __tests__/api/f1-task-execution-contract.test.ts (5 tests) 5ms
+(node:24669) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:24722) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ __tests__/integration/sqlite-foreign-keys.test.ts (1 test) 947ms
+     ✓ creates foreign keys, enforces them, and refuses silent drift on existing databases  946ms
+ ✓ __tests__/integration/social-link-flow.test.ts (1 test) 680ms
+ ✓ __tests__/unit/realtime-hooks.test.ts (2 tests) 29ms
+ ✓ __tests__/components/enterprise/ai-providers-panel.test.tsx (2 tests) 851ms
+     ✓ saves the API key through the encrypted provider API and discovers free models  769ms
+stdout | __tests__/integration/prisma-foreign-keys.test.ts > Prisma client relational integrity (real SQLite database) > rejects an AgentHealth row whose agentId does not reference an Agent (P2003)
+prisma:error 
+Invalid `real.db.agentHealth.create()` invocation in
+/home/user/alolabs_AI/__tests__/integration/prisma-foreign-keys.test.ts:33:27
+
+  30 
+  31 it('rejects an AgentHealth row whose agentId does not reference an Agent (P2003)', async () => {
+  32   await expect(
+→ 33     real.db.agentHealth.create(
+Foreign key constraint violated on the foreign key
+
+stdout | __tests__/integration/prisma-foreign-keys.test.ts > Prisma client relational integrity (real SQLite database) > prevents deleting an Agent that still has health rows (RESTRICT)
+prisma:error 
+Invalid `expect(real.db.agent.delete()` invocation in
+/home/user/alolabs_AI/__tests__/integration/prisma-foreign-keys.test.ts:54:32
+
+  51 
+  52 it('prevents deleting an Agent that still has health rows (RESTRICT)', async () => {
+  53   const agent = await real.db.agent.findUniqueOrThrow({ where: { agentId: 'fk-probe-agent' } });
+→ 54   await expect(real.db.agent.delete(
+Foreign key constraint violated on the foreign key
+
+ ✓ __tests__/integration/prisma-foreign-keys.test.ts (4 tests) 575ms
+ ✓ __tests__/unit/lib/dashboard/i18n.test.ts (7 tests) 9ms
+ ✓ __tests__/unit/lib/voice/customers.test.ts (7 tests) 8ms
+ ✓ src/__tests__/lib/platform-workspaces.test.ts (3 tests) 7ms
+ ✓ __tests__/unit/mysql-push-variant.test.ts (3 tests) 33ms
+ ✓ __tests__/api/p0-ssrf-guard.test.ts (13 tests) 11ms
+ ✓ __tests__/unit/lib/audit-events-client.test.ts (3 tests) 6ms
+ ✓ __tests__/api/f9-rollback-cli.test.ts (10 tests) 5ms
+ ✓ __tests__/unit/lib/media-generation-service.test.ts (3 tests) 10ms
+ ✓ __tests__/unit/hooks/use-mobile.test.ts (5 tests) 33ms
+ ✓ __tests__/api/f2-scope-authorization.test.ts (9 tests) 6ms
+ ✓ __tests__/unit/mysql-schema-compatibility.test.ts (2 tests) 39ms
+ ✓ __tests__/unit/lib/command-routing.test.ts (8 tests) 6ms
+ ✓ __tests__/unit/vitest-test-runtime.test.ts (4 tests) 7ms
+ ✓ __tests__/unit/lib/access/static-asset-paths.test.ts (20 tests) 7ms
+ ✓ __tests__/components/enterprise/enterprise-overview.test.tsx (2 tests) 389ms
+ ✓ __tests__/unit/command-status.test.ts (7 tests) 6ms
+ ✓ __tests__/unit/lib/public-design-consistency.test.ts (13 tests) 7ms
+ ✓ __tests__/unit/lib/access/self-chrome-pages.test.ts (15 tests) 7ms
+ ✓ __tests__/api/f5-ssrf-mapped-ipv6.test.ts (12 tests) 11ms
+ ✓ __tests__/unit/smtp-envelope.test.ts (1 test) 23ms
+ ✓ __tests__/unit/lib/voice/language.test.ts (9 tests) 7ms
+ ✓ __tests__/integration/password-recovery.test.ts (1 test) 1226ms
+   ✓ delivers only to the mailbox, rotates the credential atomically and invalidates existing sessions  852ms
+ ✓ __tests__/integration/phase10-health-deep.test.ts (1 test) 761ms
+     ✓ requires authentication and restricts deep diagnostics to admin/infra roles  373ms
+ ✓ __tests__/unit/lib/apply-state-machine.test.ts (7 tests) 7ms
+ ✓ __tests__/unit/lib/voice/knowledge.test.ts (8 tests) 7ms
+ ✓ __tests__/unit/lib/rate-limiter-concurrency.test.ts (5 tests) 6ms
+ ✓ __tests__/unit/lib/voice/disclosure.test.ts (6 tests) 6ms
+ ✓ __tests__/api/p0-rate-limit.test.ts (5 tests) 6ms
+ ✓ __tests__/unit/lib/auth.test.ts (6 tests) 2438ms
+       ✓ should produce different hashes for the same password (salt)  492ms
+       ✓ should return true for a correct password  489ms
+       ✓ should return false for an incorrect password  484ms
+       ✓ should return false for an empty password against a hash  483ms
+ ✓ src/__tests__/lib/edge-jwt.test.ts (4 tests) 13ms
+ ✓ src/__tests__/technology-studio/api-guard.test.ts (3 tests) 8ms
+ ✓ __tests__/api/v1-health-public.test.ts (1 test) 5ms
+ ✓ src/__tests__/lib/public-api-routes.test.ts (3 tests) 4ms
+ ✓ __tests__/unit/lib/agent-access.test.ts (4 tests) 5ms
+ ✓ __tests__/unit/lib/tenant-knowledge.test.ts (5 tests) 7ms
+ ✓ __tests__/api/health.test.ts (2 tests) 5ms
+ ✓ __tests__/unit/agentos-storage-real.test.ts (1 test) 13ms
+ ✓ src/__tests__/api/health.test.ts (2 tests) 5ms
+ ✓ __tests__/components/enterprise/public-site.test.tsx (2 tests) 457ms
+     ✓ explains the product and provides working section and login links  351ms
+(node:26509) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ __tests__/unit/sqlite-mysql-migration-safety.test.ts (2 tests) 10ms
+ ✓ __tests__/api/health-v2.test.ts (2 tests) 5ms
+ ✓ __tests__/unit/learning-preview.test.ts (2 tests) 8ms
+ ✓ __tests__/unit/lib/agent-runtime-timeout.test.ts (2 tests) 11ms
+ ✓ __tests__/integration/workspace-session.test.ts (1 test) 636ms
+ ✓ src/__tests__/lib/parse-env-config.test.ts (3 tests) 5ms
+ ✓ __tests__/unit/lib/free-models.test.ts (2 tests) 4ms
+ ✓ __tests__/unit/agent-capability-registry.test.ts (3 tests) 5ms
+ ✓ __tests__/unit/lib/utils.test.ts (8 tests) 10ms
+ ✓ __tests__/unit/lib/company-admin-auth.test.ts (2 tests) 3ms
+ ✓ __tests__/api/enterprise-overview-legacy.test.ts (2 tests) 8ms
+ ✓ src/__tests__/technology-studio/evidence.test.ts (2 tests) 5ms
+ ✓ __tests__/unit/lib/workforce-cli-policy.test.ts (4 tests) 5ms
+ ✓ __tests__/components/enterprise/api-gateway-real-metrics.test.tsx (1 test) 96ms
+ ✓ __tests__/unit/lib/realtime.test.ts (1 test) 4ms
+
+ Test Files  305 passed | 2 skipped (307)
+      Tests  3398 passed | 18 skipped (3416)
+   Start at  06:02:51
+   Duration  358.97s (transform 13.70s, setup 17.67s, import 23.95s, tests 137.38s, environment 139.29s)
+
+npm-test exit=0

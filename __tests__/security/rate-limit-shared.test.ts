@@ -24,6 +24,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  */
 
 const KEY = 'replica-shared-key';
+// Preserve the CI-provided ephemeral Redis URL before isolated unit cases clear it.
+const REAL_REDIS_URL = process.env.REDIS_URL?.trim();
 
 async function redisReachable(): Promise<boolean> {
   const url = process.env.REDIS_URL;
@@ -42,8 +44,11 @@ beforeEach(async () => {
   await _resetRateLimiterForTests('shared-bucket');
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllEnvs();
+  const { disconnectRedis } = await import('@/lib/redis');
+  await disconnectRedis();
+  delete process.env.REDIS_URL;
   vi.resetModules();
 });
 
@@ -111,6 +116,7 @@ describe('limit semantics', () => {
 
 describe('cross-replica sharing (requires a real Redis)', () => {
   it('does not grant a fresh window to a new module instance', async () => {
+    if (REAL_REDIS_URL) process.env.REDIS_URL = REAL_REDIS_URL;
     const reachable = await redisReachable();
     if (!reachable) {
       // Explicit, visible skip. The production property is unproven in this

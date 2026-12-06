@@ -1,0 +1,14 @@
+=== pass 3 started 2026-12-04T22:24:39Z ===
+STEP=01-vitest EXIT=0 DURATION_S=374 LOG=artifacts/verification/pr108-wp1-wp3/pass3/01-vitest.log
+STEP=02-lint EXIT=0 DURATION_S=86 LOG=artifacts/verification/pr108-wp1-wp3/pass3/02-lint.log
+STEP=03-typecheck EXIT=0 DURATION_S=42 LOG=artifacts/verification/pr108-wp1-wp3/pass3/03-typecheck.log
+STEP=04-typecheck-tests EXIT=0 DURATION_S=33 LOG=artifacts/verification/pr108-wp1-wp3/pass3/04-typecheck-tests.log
+STEP=05-build EXIT=0 DURATION_S=116 LOG=artifacts/verification/pr108-wp1-wp3/pass3/05-build.log
+STEP=06-bun-audit EXIT=0 DURATION_S=0 LOG=artifacts/verification/pr108-wp1-wp3/pass3/06-bun-audit.log
+STEP=07-npm-audit EXIT=0 DURATION_S=1 LOG=artifacts/verification/pr108-wp1-wp3/pass3/07-npm-audit.log
+STEP=08-npm-ls-cross-spawn EXIT=0 DURATION_S=1 LOG=artifacts/verification/pr108-wp1-wp3/pass3/08-npm-ls-cross-spawn.log
+STEP=09-check-lockfiles EXIT=0 DURATION_S=0 LOG=artifacts/verification/pr108-wp1-wp3/pass3/09-check-lockfiles.log
+STEP=10-patch-apply EXIT=0 DURATION_S=3 LOG=artifacts/verification/pr108-wp1-wp3/pass3/10-patch-apply.log
+STEP=11-final-state EXIT=0 DURATION_S=0 LOG=artifacts/verification/pr108-wp1-wp3/pass3/11-final-state.log
+FAILED_STEPS=0
+=== pass 3 finished 2026-12-04T22:35:35Z ===

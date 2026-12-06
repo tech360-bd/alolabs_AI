@@ -1,0 +1,91 @@
+2026-12-05T05:46:05Z STEP=05 installed tree
+root cross-spawn: 7.1.2
+root typescript: 5.9.3
+root eslint: 9.39.5
+root @emnapi/runtime: 1.11.3
+root @emnapi/core: absent
+root @emnapi/wasi-threads: absent
+root @napi-rs/wasm-runtime: absent
+root @tybys/wasm-util: absent
+root @img/sharp-wasm32: 0.35.5
+root @tailwindcss/oxide-wasm32-wasi: absent
+root @rolldown/binding-wasm32-wasi: absent
+root @tailwindcss/oxide-linux-x64-gnu: 4.3.3
+workspace scripts/typecheck/node_modules/typescript: 7.0.2
+workspace mini-services/queue-service/node_modules/socket.io: absent
+workspace link node_modules/alo-queue-service: ../mini-services/queue-service
+workspace link node_modules/alolabs-realtime-service: ../mini-services/realtime-service
+workspace link node_modules/@alolabs/build-typecheck: ../../scripts/typecheck
+top-level package count: 748
+native module better-sqlite3: loads
+native module bcrypt: loads
+inspect exit=0
+2026-12-05T05:46:05Z STEP=06 npm ls cross-spawn
+alolabs-agentos@1.0.0 /home/user/alolabs_AI
+`-- eslint@9.39.5
+  `-- cross-spawn@7.1.2 overridden
+
+npm-ls-cross-spawn exit=0
+2026-12-05T05:46:06Z STEP=07 npm ls typescript
+alolabs-agentos@1.0.0 /home/user/alolabs_AI
++-- @alolabs/build-typecheck@ -> ./scripts/typecheck
+| `-- typescript@7.0.2
++-- @prisma/client@6.19.2
+| `-- typescript@5.9.3 deduped
++-- eslint-config-next@16.4.6
+| +-- typescript-eslint@8.73.0
+| | +-- @typescript-eslint/eslint-plugin@8.73.0
+| | | +-- @typescript-eslint/type-utils@8.73.0
+| | | | `-- typescript@5.9.3 deduped
+| | | +-- ts-api-utils@2.5.0
+| | | | `-- typescript@5.9.3 deduped
+| | | `-- typescript@5.9.3 deduped
+| | +-- @typescript-eslint/parser@8.73.0
+| | | `-- typescript@5.9.3 deduped
+| | +-- @typescript-eslint/typescript-estree@8.73.0
+| | | +-- @typescript-eslint/project-service@8.73.0
+| | | | `-- typescript@5.9.3 deduped
+| | | +-- @typescript-eslint/tsconfig-utils@8.73.0
+| | | | `-- typescript@5.9.3 deduped
+| | | `-- typescript@5.9.3 deduped
+| | +-- @typescript-eslint/utils@8.73.0
+| | | `-- typescript@5.9.3 deduped
+| | `-- typescript@5.9.3 deduped
+| `-- typescript@5.9.3 deduped
++-- prisma@6.19.2
+| `-- typescript@5.9.3 deduped
+`-- typescript@5.9.3
+
+npm-ls-typescript exit=0
+2026-12-05T05:46:07Z STEP=08 npm audit --json
+npm-audit-json exit=1
+{
+ "auditReportVersion": 2,
+ "vulnerabilities": {
+  "info": 0,
+  "low": 1,
+  "moderate": 0,
+  "high": 0,
+  "critical": 0,
+  "total": 1
+ },
+ "dependencies": {
+  "prod": 339,
+  "dev": 541,
+  "optional": 147,
+  "peer": 0,
+  "peerOptional": 0,
+  "total": 918
+ }
+}
+
+# CORRECTION (2026-12-05, added after review of this log)
+# STEP=05 "native module better-sqlite3: loads" is a FALSE POSITIVE of the inspect
+# step. It only checked that the module could be resolved. After
+# `npm ci --ignore-scripts` there is no better_sqlite3.node binding, and
+# `new Database(':memory:')` throws "Could not locate the bindings file".
+# The binding was built afterwards from source; see 05-better-sqlite3-local-build.txt
+# (rebuild exit=0, in-memory query {"x":2}) and the Pass-3 identity step, which
+# runs the same in-memory query against the final tree.
+# The line "native module bcrypt: loads" was verified separately in
+# 05-better-sqlite3-local-build.txt (bcrypt sync hash length: 60).

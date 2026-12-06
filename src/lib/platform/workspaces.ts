@@ -58,8 +58,10 @@ async function uniqueSlug(model: 'workspace' | 'project', base: string, workspac
 export interface ProvisionedWorkspace {
   workspaceId: string;
   projectId: string;
-  /** Returned once, never stored in plaintext. */
-  apiKey: { plaintext: string; keyPrefix: string; keySuffix: string; id: string };
+  /** False when another request already provisioned the workspace. */
+  created: boolean;
+  /** Returned once, never stored in plaintext. Null when no key was minted. */
+  apiKey: CreatedApiKey | null;
 }
 
 /**
@@ -101,13 +103,13 @@ export async function provisionDefaultWorkspace(
       }).catch(() => undefined);
     }
     const project = existing.projects[0] ?? (await createProject(existing.id, userId, 'Default project'));
-    const key = options.withApiKey === false ? null : await createApiKey(existing.id, project.id, userId, {
-      name: 'Default key', scopes: DEFAULT_KEY_SCOPES,
-    });
+    // Existing credentials cannot be re-displayed because only their hash is
+    // stored. Never mint a surprise replacement on an idempotent ensure call.
     return {
       workspaceId: existing.id,
       projectId: project.id,
-      apiKey: key ?? { plaintext: '', keyPrefix: '', keySuffix: '', id: '' },
+      created: false,
+      apiKey: null,
     };
   }
 
@@ -123,12 +125,12 @@ export async function provisionDefaultWorkspace(
     },
   });
   const project = await createProject(workspace.id, userId, 'Default project');
-  const key = await createApiKey(workspace.id, project.id, userId, {
+  const key = options.withApiKey === false ? null : await createApiKey(workspace.id, project.id, userId, {
     name: 'Default key',
     scopes: DEFAULT_KEY_SCOPES,
   });
 
-  return { workspaceId: workspace.id, projectId: project.id, apiKey: key };
+  return { workspaceId: workspace.id, projectId: project.id, created: true, apiKey: key };
 }
 
 export interface CreatedProject {

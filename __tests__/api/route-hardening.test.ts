@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
   crossSystemSyncLog: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
   agent: { findFirst: vi.fn() },
   conversation: { findUnique: vi.fn(), update: vi.fn() },
-  settings: { findUnique: vi.fn() },
+  settings: { findUnique: vi.fn(), findMany: vi.fn() },
   usageLog: { findMany: vi.fn(), aggregate: vi.fn(), groupBy: vi.fn() },
   companyUsageSummary: { findMany: vi.fn() },
   tokenBudget: { findUnique: vi.fn(), update: vi.fn() },
@@ -177,6 +177,7 @@ function eventsOfType(type: string): any[] {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.settings.findMany.mockResolvedValue([]);
   mocks.getAuthUser.mockResolvedValue(null);
   mocks.authenticateV1.mockResolvedValue(null);
   mocks.checkRateLimit.mockResolvedValue({

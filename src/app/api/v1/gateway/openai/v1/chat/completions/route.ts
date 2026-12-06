@@ -43,16 +43,23 @@ function openAiErrorResponse(err: unknown, requestId: string): NextResponse {
 
 export const POST = platformRoute(
   { scope: 'ai:chat', body: schema, allowCompanyScope: true, rateLimit: { limit: 120, windowMs: 60_000 } },
-  async ({ principal, body, requestId }) => {
+  async ({ principal, body, requestId, request }) => {
     const companyId = principal.companyId || principal.workspaceId;
     if (!companyId) throw new PlatformError(403, 'forbidden', 'Tenant identity required');
 
     const aiRequest = parseOpenAIChatRequest(body as unknown as OpenAIChatPayload);
+    aiRequest.signal = request.signal;
     const caps: ExtendedCapability[] = ['chat'];
     if (aiRequest.tools?.length) caps.push('tool-calling');
     if (aiRequest.messages.some((m) => m.imageUrls?.length)) caps.push('image-input');
 
     if (aiRequest.stream) {
+      const streamAbortController = new AbortController();
+      const abortStream = () => streamAbortController.abort(request.signal.reason);
+      if (request.signal.aborted) abortStream();
+      else request.signal.addEventListener('abort', abortStream, { once: true });
+      aiRequest.signal = streamAbortController.signal;
+
       let streamed: Awaited<ReturnType<typeof streamCommandRoute>>;
       try {
         streamed = await streamCommandRoute({
@@ -64,23 +71,42 @@ export const POST = platformRoute(
           requiredCapabilities: caps,
         });
       } catch (err) {
+        request.signal.removeEventListener('abort', abortStream);
         return openAiErrorResponse(err, requestId);
       }
 
       const encoder = new TextEncoder();
-      const stream = new ReadableStream({
-        async start(controller) {
+      const iterator = streamed.stream[Symbol.asyncIterator]();
+      const cleanup = () => request.signal.removeEventListener('abort', abortStream);
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
           try {
-            for await (const chunk of streamed.stream) {
-              controller.enqueue(encoder.encode(formatOpenAISseChunk(chunk)));
+            const next = await iterator.next();
+            if (controller.desiredSize === null) {
+              cleanup();
+              return;
             }
-            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            if (next.done) {
+              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+              controller.close();
+              cleanup();
+              return;
+            }
+            controller.enqueue(encoder.encode(formatOpenAISseChunk(next.value)));
           } catch (err) {
             const message = err instanceof Error ? err.message : 'Stream execution failed';
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(formatProtocolErrorEnvelope('openai-chat', 503, message))}\n\n`));
-          } finally {
-            controller.close();
+            if (controller.desiredSize !== null) {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(formatProtocolErrorEnvelope('openai-chat', 503, message))}\n\n`));
+              controller.close();
+            }
+            cleanup();
           }
+        },
+        async cancel() {
+          streamAbortController.abort(new Error('Client closed the response stream'));
+          cleanup();
+          streamed.release();
+          await iterator.return?.(undefined);
         },
       });
       return new NextResponse(stream, {

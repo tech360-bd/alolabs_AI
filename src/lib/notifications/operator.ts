@@ -19,6 +19,7 @@
  */
 
 import { db } from '@/lib/db';
+import { evaluateHttpEmergency } from '@/lib/governance/http';
 import { isUsableTenantId } from '@/lib/tenancy/policy';
 
 export type OperatorNotificationType =
@@ -160,6 +161,21 @@ async function deliver(
 ): Promise<'skipped' | 'delivered' | 'failed'> {
   const url = process.env.OPERATOR_WEBHOOK_URL;
   if (!url) return 'skipped';
+
+  // Emergency controls: the push is an outbound HTTP request, so it is
+  // suppressed while communication is stopped (and during a global stop,
+  // read-only mode or an unreadable state). The in-app notification — the
+  // record an operator reads in the dashboard — is already written. The
+  // suppression is recorded as a delivery error so it is visible and so
+  // `retryFailedDeliveries` can push it once the control is lifted.
+  const emergency = await evaluateHttpEmergency('POST', 'outbound');
+  if (!emergency.allowed) {
+    await db.notification.update({
+      where: { id: notificationId },
+      data: { metadata: JSON.stringify({ ...metadata, delivery: { attempts: 0, lastError: emergency.reason } }) },
+    }).catch(() => undefined);
+    return 'skipped';
+  }
 
   try {
     const response = await fetch(url, {

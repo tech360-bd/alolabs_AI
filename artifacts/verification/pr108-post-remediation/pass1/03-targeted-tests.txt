@@ -1,0 +1,17 @@
+# Targeted tests, 2026-12-05T05:54:21Z
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v4.1.12 /home/user/alolabs_AI
+
+ ✓ __tests__/unit/scripts/workflow-audit-exit-status.test.ts (16 tests) 1511ms
+ ✓ __tests__/unit/scripts/check-lockfiles.test.ts (16 tests) 625ms
+ ✓ __tests__/unit/scripts/ci-bun-audit.test.ts (17 tests) 168ms
+
+ Test Files  3 passed (3)
+      Tests  49 passed (49)
+   Start at  05:54:22
+   Duration  3.06s (transform 110ms, setup 261ms, import 97ms, tests 2.30s, environment 0ms)
+
+vitest exit=0

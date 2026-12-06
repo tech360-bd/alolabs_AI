@@ -1,0 +1,25 @@
+# 2026-12-05T05:49:24Z installed-tree comparison on linux-x64
+# npm tree: /home/user/alolabs_AI/node_modules (npm ci --ignore-scripts from package-lock.json)
+# bun tree: /tmp/bun-frozen/node_modules (bun install --frozen-lockfile --ignore-scripts from bun.lock)
+npm tree: 749 package names, 789 installed copies
+bun tree: 747 package names, 788 installed copies
+
+package names only in the npm tree (2):
+  @emnapi/runtime: 1.11.3  [node_modules/@emnapi/runtime]
+  @img/sharp-wasm32: 0.35.5  [node_modules/@img/sharp-wasm32]
+
+package names only in the bun tree (0):
+
+package names whose installed version sets differ (0):
+
+same versions at a different nesting depth (9):
+  eslint-visitor-keys@3.4.3,4.2.1,5.0.1: npm[node_modules/@eslint-community/eslint-utils/node_modules/eslint-visitor-keys, node_modules/@next/eslint-plugin-next/node_modules/eslint-visitor-keys, node_modules/@typescript-eslint/visitor-keys/node_modules/eslint-visitor-keys, node_modules/eslint-visitor-keys] bun[node_modules/@eslint-community/eslint-utils/node_modules/eslint-visitor-keys, node_modules/@next/eslint-plugin-next/node_modules/@eslint-community/eslint-utils/node_modules/eslint-visitor-keys, node_modules/@typescript-eslint/visitor-keys/node_modules/eslint-visitor-keys, node_modules/eslint-visitor-keys]
+  balanced-match@1.0.2,4.0.4: npm[node_modules/@typescript-eslint/typescript-estree/node_modules/balanced-match, node_modules/balanced-match] bun[node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch/node_modules/brace-expansion/node_modules/balanced-match, node_modules/balanced-match]
+  brace-expansion@1.1.21,5.0.13: npm[node_modules/@typescript-eslint/typescript-estree/node_modules/brace-expansion, node_modules/brace-expansion] bun[node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch/node_modules/brace-expansion, node_modules/brace-expansion]
+  semver@6.3.1,7.8.5,7.8.6: npm[node_modules/@typescript-eslint/typescript-estree/node_modules/semver, node_modules/is-bun-module/node_modules/semver, node_modules/jsonwebtoken/node_modules/semver, node_modules/make-dir/node_modules/semver, node_modules/node-abi/node_modules/semver, node_modules/sharp/node_modules/semver, node_modules/semver] bun[node_modules/@babel/core/node_modules/semver, node_modules/@babel/helper-compilation-targets/node_modules/semver, node_modules/eslint-plugin-import/node_modules/semver, node_modules/eslint-plugin-react/node_modules/semver, node_modules/node-exports-info/node_modules/semver, node_modules/@typescript-eslint/typescript-estree/node_modules/semver, node_modules/is-bun-module/node_modules/semver, node_modules/semver]
+  magicast@0.5.5: npm[node_modules/@vitest/coverage-v8/node_modules/magicast] bun[node_modules/magicast]
+  glob-parent@5.1.2,6.0.2: npm[node_modules/eslint-import-resolver-typescript/node_modules/glob-parent, node_modules/fast-glob/node_modules/glob-parent, node_modules/glob-parent] bun[node_modules/eslint-import-resolver-typescript/node_modules/fast-glob/node_modules/glob-parent, node_modules/fast-glob/node_modules/glob-parent, node_modules/glob-parent]
+  lightningcss-linux-x64-gnu@1.32.0,1.33.0: npm[node_modules/lightningcss-linux-x64-gnu, node_modules/vite/node_modules/lightningcss-linux-x64-gnu] bun[node_modules/lightningcss-linux-x64-gnu, node_modules/vite/node_modules/lightningcss/node_modules/lightningcss-linux-x64-gnu]
+  lightningcss-linux-x64-musl@1.32.0,1.33.0: npm[node_modules/lightningcss-linux-x64-musl, node_modules/vite/node_modules/lightningcss-linux-x64-musl] bun[node_modules/lightningcss-linux-x64-musl, node_modules/vite/node_modules/lightningcss/node_modules/lightningcss-linux-x64-musl]
+  eventemitter3@4.0.7: npm[node_modules/recharts/node_modules/eventemitter3] bun[node_modules/eventemitter3]
+exit=0

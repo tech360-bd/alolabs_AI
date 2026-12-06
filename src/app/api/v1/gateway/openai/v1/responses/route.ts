@@ -39,7 +39,7 @@ function responsesErrorResponse(err: unknown, requestId: string): NextResponse {
 
 export const POST = platformRoute(
   { scope: 'ai:chat', body: schema, allowCompanyScope: true, rateLimit: { limit: 120, windowMs: 60_000 } },
-  async ({ principal, body, requestId }) => {
+  async ({ principal, body, request, requestId }) => {
     const companyId = principal.companyId || principal.workspaceId;
     if (!companyId) throw new PlatformError(403, 'forbidden', 'Tenant identity required');
 
@@ -56,10 +56,16 @@ export const POST = platformRoute(
     }
 
     const aiRequest = parseOpenAIResponsesRequest(body as unknown as OpenAIResponsesPayload);
+    aiRequest.signal = request.signal;
     const caps: ExtendedCapability[] = ['chat'];
     if (aiRequest.tools?.length) caps.push('tool-calling');
 
     if (aiRequest.stream) {
+      const streamAbortController = new AbortController();
+      const abortStream = () => streamAbortController.abort(request.signal.reason);
+      if (request.signal.aborted) abortStream();
+      else request.signal.addEventListener('abort', abortStream, { once: true });
+      aiRequest.signal = streamAbortController.signal;
       let streamed: Awaited<ReturnType<typeof streamCommandRoute>>;
       try {
         streamed = await streamCommandRoute({
@@ -71,10 +77,12 @@ export const POST = platformRoute(
           requiredCapabilities: caps,
         });
       } catch (err) {
+        request.signal.removeEventListener('abort', abortStream);
         return responsesErrorResponse(err, requestId);
       }
 
       const encoder = new TextEncoder();
+      const cleanup = () => request.signal.removeEventListener('abort', abortStream);
       const respId = `resp_${requestId}`;
       const stream = new ReadableStream({
         async start(controller) {
@@ -130,13 +138,21 @@ export const POST = platformRoute(
             })));
           } catch (err) {
             const message = err instanceof Error ? err.message : 'Stream execution failed';
-            controller.enqueue(encoder.encode(formatOpenAIResponsesSseEvent('error', {
-              type: 'error',
-              error: { message },
-            })));
+            if (controller.desiredSize !== null) {
+              controller.enqueue(encoder.encode(formatOpenAIResponsesSseEvent('error', {
+                type: 'error',
+                error: { message },
+              })));
+            }
           } finally {
-            controller.close();
+            if (controller.desiredSize !== null) controller.close();
+            cleanup();
           }
+        },
+        async cancel() {
+          streamAbortController.abort(new Error('Client closed the response stream'));
+          cleanup();
+          streamed.release();
         },
       });
       return new NextResponse(stream, {

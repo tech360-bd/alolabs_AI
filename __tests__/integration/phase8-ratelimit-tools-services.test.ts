@@ -110,6 +110,8 @@ describe('Phase 8 — rate limiters, tool approval loop, and proxy IP hardening'
           paidDisabled: false,
           externalCommsStopped: false,
           queuesStopped: false,
+          apiKeysBlocked: false,
+          gpuJobsStopped: false,
           source: 'database',
         },
         evaluatedAt: Date.now(),

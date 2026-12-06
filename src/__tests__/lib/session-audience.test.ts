@@ -18,6 +18,9 @@ vi.mock('@/lib/db', () => {
   ) ?? null;
   return {
     db: {
+      // `createSessionToken` stamps `createdAt` with the database clock, so the
+      // revocation floor and the session row are compared on the same clock.
+      $queryRawUnsafe: vi.fn(async () => [{ nowMs: Date.now() }]),
       user: {
         findUnique: vi.fn(async ({ where }: any) => state.users.get(where.id) ?? null),
       },

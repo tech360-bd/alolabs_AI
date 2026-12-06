@@ -16,6 +16,12 @@ let callSeq = 0
 
 vi.mock('@/lib/db', () => ({
   db: {
+    // `startCall` consults the emergency-control state before dialling (the
+    // communication stop must reach every outbound path, not only the HTTP
+    // routes). No rows means no control is engaged.
+    settings: {
+      findMany: async () => [],
+    },
     dncEntry: {
       findMany: async () => store.dncEntry,
     },

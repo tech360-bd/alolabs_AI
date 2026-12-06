@@ -1,0 +1,9 @@
+# 2026-12-05T05:47:56Z npm_config_nodedir=/usr/local npm rebuild better-sqlite3
+v22.22.3
+/usr/local/include/node/config.gypi
+rebuilt dependencies successfully
+rebuild exit=0
+in-memory query: {"x":2}
+smoke exit=0
+bcrypt sync hash length: 60
+bcrypt exit=0

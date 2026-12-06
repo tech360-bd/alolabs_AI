@@ -1,5 +1,6 @@
 import { db } from '@/lib/db'
-import { readJson, requireString, optionalString, optionalNumber, withCompany } from '@/lib/voice/api-helpers'
+import { readJson, requireString, optionalString, optionalNumber, withCompany, RawResponse } from '@/lib/voice/api-helpers'
+import { emergencyMutationResponse } from '@/lib/governance/http'
 import { startCall, answerCall, endCall, holdCall, transferCall } from '@/lib/voice/call-service'
 import { beginConversation } from '@/lib/voice/conversation-service'
 import { isCallState } from '@/lib/voice/call-state'
@@ -54,6 +55,13 @@ const CALLS_RATE_WINDOW_MS = 60_000
 
 export async function POST(request: Request) {
   return withCompany(async (auth) => {
+    // Emergency controls: starting a call is outbound communication. `startCall`
+    // enforces the same gate at the service layer; this route-level check makes
+    // the refusal explicit and earlier, before rate-limit budget, idempotency
+    // bookkeeping, suppression and quota work.
+    const emergencyBlock = await emergencyMutationResponse(request.method, { kind: 'outbound' });
+    if (emergencyBlock) return new RawResponse(emergencyBlock);
+
     const rate = await checkRateLimit(`voice:calls:post:${auth.companyId}`, CALLS_RATE_LIMIT, CALLS_RATE_WINDOW_MS)
     if (!rate.allowed) {
       throw new Error(`rate limited: max ${CALLS_RATE_LIMIT} call starts per minute for this tenant`)

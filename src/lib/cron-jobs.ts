@@ -8,6 +8,9 @@
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+import { loadGovernanceState } from './governance/emergency-state';
+import { writeAuditEvent } from './audit-events';
+
 export interface CronJob {
   name: string;
   schedule: string;
@@ -109,10 +112,85 @@ export function scheduleJob(
  * Manually trigger a registered cron job by name.
  * Returns whatever the handler returns.
  */
+/**
+ * Jobs that keep the platform observable and tidy while a stop is engaged.
+ *
+ * An emergency stop is meant to freeze unattended *work* — agent runs, queue
+ * processing, outbound messages — not the maintenance an incident response
+ * depends on. Pausing these jobs meant a stop also silenced health checks,
+ * stopped expired sessions from being cleaned up and let usage figures go
+ * stale, with nothing in the audit trail to say why.
+ *
+ * They are also the jobs that are safe when the control state cannot be read:
+ * each one fails on its own if the database is the thing that is unavailable,
+ * and none of them performs platform work on a tenant's behalf.
+ *
+ * Deliberately NOT on this list: `weekly-model-discovery`, which reaches out to
+ * external AI providers — exactly the kind of unattended outbound activity a
+ * stop exists to halt — and any job registered by other code, which is treated
+ * as work.
+ */
+export const MAINTENANCE_JOB_NAMES: ReadonlySet<string> = new Set([
+  'health-check',
+  'session-cleanup',
+  'notification-cleanup',
+  'usage-aggregation',
+  'temporary-agent-cleanup',
+]);
+
+export function isMaintenanceJob(name: string): boolean {
+  return MAINTENANCE_JOB_NAMES.has(name);
+}
+
+/**
+ * Why a scheduled job is paused, or `null` when it may run.
+ *
+ * Scheduled jobs are unattended background execution: during a global stop or
+ * a queue stop they must not run, and when the emergency state cannot be read
+ * they must not run either (fail closed). The check is the shared cached
+ * loader, so it costs one settings read per cache window, not one per tick.
+ */
+async function emergencyPauseReason(name: string): Promise<string | null> {
+  if (isMaintenanceJob(name)) return null;
+  const state = await loadGovernanceState();
+  if (state.source === 'unavailable') {
+    return 'Emergency controls could not be read; scheduled jobs are paused.';
+  }
+  if (state.globalStop) return 'A global emergency stop is active; scheduled jobs are paused.';
+  if (state.queuesStopped) return 'Job queues are stopped by an emergency control; scheduled jobs are paused.';
+  return null;
+}
+
+/**
+ * Record that a scheduled job was refused by the emergency controls.
+ *
+ * Best effort by design: when the database is what is unavailable, the audit
+ * write fails too, and a skip must still be a skip rather than a job that runs
+ * because its audit row could not be written. The log line is the fallback.
+ */
+async function auditEmergencySkip(name: string, reason: string, trigger: 'manual' | 'scheduled'): Promise<void> {
+  try {
+    await writeAuditEvent({
+      action: 'emergency.cron_skipped',
+      resource: 'cron-job',
+      resourceId: name,
+      details: { job: name, trigger, reason },
+    });
+  } catch (error) {
+    console.error(`[cron] Job '${name}' was skipped (${reason}) and the audit event could not be written:`, error);
+  }
+}
+
 export async function runJob(name: string): Promise<unknown> {
   const job = registry.get(name);
   if (!job) {
     throw new Error(`Cron job '${name}' is not registered`);
+  }
+
+  const paused = await emergencyPauseReason(name);
+  if (paused) {
+    await auditEmergencySkip(name, paused, 'manual');
+    return { success: false, skipped: 'emergency', reason: paused, durationMs: 0 };
   }
 
   const startTime = Date.now();
@@ -154,6 +232,13 @@ export function startAll(): void {
       job.lastRunAt = new Date();
       job.nextRunAt = new Date(Date.now() + job.intervalMs);
       try {
+        // Scheduled work is paused while an emergency stop is engaged, and
+        // every refusal is recorded.
+        const paused = await emergencyPauseReason(job.name);
+        if (paused) {
+          await auditEmergencySkip(job.name, paused, 'scheduled');
+          return;
+        }
         await job.handler();
       } catch (error) {
         console.error(`[cron] Job '${job.name}' failed:`, error);

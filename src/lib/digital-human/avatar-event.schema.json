@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alo-labs.local/schemas/digital-human/avatar-event-1.0.json",
+  "title": "ALO Digital Human Avatar Event v1",
+  "description": "Validated, versioned events between AgentOS and replaceable speech, face, body-motion and renderer adapters. Runtime additionally enforces per-session monotonic sequences and cancelThroughSequence < sequence.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "sessionId", "sequence", "emittedAtMs", "kind"],
+      "properties": {
+        "version": { "const": "1.0" },
+        "sessionId": { "allOf": [{ "$ref": "#/$defs/id" }, { "not": { "pattern": "://" } }, { "not": { "pattern": "[?#]" } }] },
+        "sequence": { "$ref": "#/$defs/positiveSequence" },
+        "emittedAtMs": { "$ref": "#/$defs/timestamp" },
+        "kind": { "const": "command" },
+        "speech": { "$ref": "#/$defs/speech" },
+        "emotion": { "$ref": "#/$defs/emotion" },
+        "face": { "$ref": "#/$defs/face" },
+        "body": { "$ref": "#/$defs/body" },
+        "camera": { "$ref": "#/$defs/camera" },
+        "timing": { "$ref": "#/$defs/timing" }
+      },
+      "anyOf": [
+        { "required": ["speech"] },
+        { "required": ["emotion"] },
+        { "required": ["face"] },
+        { "required": ["body"] },
+        { "required": ["camera"] }
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "sessionId", "sequence", "emittedAtMs", "kind", "cancelThroughSequence"],
+      "properties": {
+        "version": { "const": "1.0" },
+        "sessionId": { "allOf": [{ "$ref": "#/$defs/id" }, { "not": { "pattern": "://" } }, { "not": { "pattern": "[?#]" } }] },
+        "sequence": { "$ref": "#/$defs/positiveSequence" },
+        "emittedAtMs": { "$ref": "#/$defs/timestamp" },
+        "kind": { "const": "cancel" },
+        "cancelThroughSequence": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 160 }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "sessionId", "sequence", "emittedAtMs", "kind", "code", "message"],
+      "properties": {
+        "version": { "const": "1.0" },
+        "sessionId": { "allOf": [{ "$ref": "#/$defs/id" }, { "not": { "pattern": "://" } }, { "not": { "pattern": "[?#]" } }] },
+        "sequence": { "$ref": "#/$defs/positiveSequence" },
+        "emittedAtMs": { "$ref": "#/$defs/timestamp" },
+        "kind": { "const": "error" },
+        "code": { "enum": ["speech_unavailable", "face_unavailable", "motion_unavailable", "render_failed", "session_expired", "internal_error"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 240 }
+      }
+    }
+  ],
+  "$defs": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@_-]{0,127}$" },
+    "positiveSequence": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "timestamp": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "speech": {
+      "type": "object", "additionalProperties": false, "required": ["language", "text"],
+      "properties": {
+        "language": { "enum": ["bn-BD", "bn-IN", "en-US", "en-GB", "bn-en"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "voiceId": { "$ref": "#/$defs/id" },
+        "stream": { "type": "boolean", "default": false }
+      }
+    },
+    "emotion": {
+      "type": "object", "additionalProperties": false, "required": ["label", "intensity"],
+      "properties": {
+        "label": { "enum": ["neutral", "happy", "sad", "confident", "thinking", "excited", "caring", "serious"] },
+        "intensity": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "face": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "expression": { "enum": ["neutral", "warm_smile", "smile", "sad", "confident", "thinking", "listening", "speaking", "excited", "caring", "serious"] },
+        "gaze": { "enum": ["camera", "user", "left", "right", "up", "down"] },
+        "blink": { "type": "boolean" }
+      },
+      "minProperties": 1
+    },
+    "body": {
+      "type": "object", "additionalProperties": false, "required": ["state"],
+      "properties": {
+        "state": { "enum": ["idle", "standing", "sitting", "walking", "turning", "greeting", "speaking", "listening", "thinking", "laughing", "celebrating", "resting"] },
+        "gesture": { "enum": ["right_hand_wave", "left_hand_wave", "both_hands_wave", "open_palm", "pointing", "hand_explanation", "hand_clasp", "nod", "head_shake", "shoulder_shrug", "thumbs_up", "arms_crossed"] },
+        "motionId": { "enum": ["idle_breathing", "standing_idle", "stand_up", "sit_down", "sitting_idle", "walk_forward", "walk_backward", "step_left", "step_right", "turn_left", "turn_right", "wave_right", "wave_left", "wave_both", "open_palm", "pointing", "hand_explanation", "hands_clasped", "nod", "head_shake", "shoulder_shrug", "thumbs_up", "arms_crossed", "listening_idle", "thinking_pose", "laugh", "celebrate", "rest"] },
+        "transitionMs": { "type": "integer", "minimum": 0, "maximum": 5000 }
+      }
+    },
+    "camera": {
+      "type": "object", "additionalProperties": false, "required": ["framing", "viewport"],
+      "properties": {
+        "framing": { "enum": ["full_body", "half_body", "close_up"] },
+        "viewport": { "enum": ["portrait", "landscape"] }
+      }
+    },
+    "timing": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "startAtMs": { "type": "integer", "minimum": 0, "maximum": 60000 },
+        "durationMs": { "type": "integer", "minimum": 1, "maximum": 600000 }
+      }
+    }
+  }
+}

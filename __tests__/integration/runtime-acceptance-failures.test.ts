@@ -19,6 +19,21 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// These run-pipeline tests exercise orchestration, not the host's current RAM/disk.
+// A mutable sensor fixture permits one explicit real-SQLite capacity-deferral case.
+const resourceAdmissionState = vi.hoisted(() => ({ admitted: true, reason: 'test fixture: safe capacity' }));
+vi.mock('@/lib/agent-runtime/resource-admission', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/agent-runtime/resource-admission')>();
+  return {
+    ...actual,
+    getResourceAdmission: () => ({
+      admitted: resourceAdmissionState.admitted,
+      maxAdmittedWorkers: resourceAdmissionState.admitted ? 1 : 0,
+      reason: resourceAdmissionState.reason,
+    }),
+  };
+});
 import { createRealDb, type RealDb } from '../helpers/real-db';
 
 let real: RealDb;
@@ -64,6 +79,8 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  resourceAdmissionState.admitted = true;
+  resourceAdmissionState.reason = 'test fixture: safe capacity';
   vi.resetModules();
 });
 
@@ -113,6 +130,29 @@ describe('Stage 2 acceptance — mandatory failure scenarios', () => {
     await expect(runs.executeRun(runId)).rejects.toThrow(/tenant/i);
     const after = await runs.getRun(runId);
     expect(after?.status).not.toBe('completed');
+  });
+
+  it('keeps a capacity-blocked AgentOS run queued with a persisted delayed retry (real SQLite)', async () => {
+    const companyId = await freshCompany();
+    const runs = await import('@/lib/runs');
+    const { runId } = await runs.createRun({ objective: 'Wait for safe host capacity.', companyId });
+    resourceAdmissionState.admitted = false;
+    resourceAdmissionState.reason = 'RAM reserve breached';
+
+    await runs.executeRun(runId, { plan: singleStepPlan() });
+
+    const run = await runs.getRun(runId);
+    const jobs = await real.db.queueItem.findMany({ where: { jobType: 'agentos.run' } });
+    const deferredJob = jobs.find((job) => job.idempotencyKey?.startsWith(`run:${runId}:capacity:`));
+    expect(run?.status).toBe('queued');
+    expect(run?.error).toContain('RAM reserve breached');
+    expect(deferredJob).toBeTruthy();
+    expect(deferredJob?.status).toBe('queued');
+    expect(deferredJob?.scheduledAt?.getTime()).toBeGreaterThan(Date.now());
+    expect(JSON.parse(deferredJob!.payload)).toMatchObject({ runId, companyId });
+    expect(await real.db.task.count({ where: { runId } })).toBe(0);
+    expect(await real.db.runEvent.count({ where: { runId, type: 'run.capacity_deferred' } })).toBe(1);
+    expect(await real.db.runEvent.count({ where: { runId, type: 'run.failed' } })).toBe(0);
   });
 
   // ── F-03 ─────────────────────────────────────────────────────────────────

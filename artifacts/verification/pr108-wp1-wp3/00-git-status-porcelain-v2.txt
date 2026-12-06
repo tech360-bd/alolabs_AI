@@ -1,0 +1,151 @@
+1 .M N... 100644 100644 100644 12607cdb8e583fefe6c6a2491c0fc195ed1febf1 12607cdb8e583fefe6c6a2491c0fc195ed1febf1 .github/workflows/mysql.yml
+1 .M N... 100755 100755 100755 bb03a960ee8a8589bafae6838c8855ede8c505e1 bb03a960ee8a8589bafae6838c8855ede8c505e1 README.md
+1 .M N... 100644 100644 100644 5f092684e25c457bb5d8bd0afd9f1d328885c361 5f092684e25c457bb5d8bd0afd9f1d328885c361 __tests__/api/autonomy-route.test.ts
+1 .M N... 100644 100644 100644 727b461bc561c169b8183897e0962b2e8f1c7db0 727b461bc561c169b8183897e0962b2e8f1c7db0 __tests__/api/route-authorization.test.ts
+1 .M N... 100644 100644 100644 6d70c85da3edbf366626e411094226b2d4218f6f 6d70c85da3edbf366626e411094226b2d4218f6f __tests__/api/route-hardening.test.ts
+1 .M N... 100755 100755 100755 f2d3f8f4d81f79bf430cd25b71db055779f4d9c3 f2d3f8f4d81f79bf430cd25b71db055779f4d9c3 __tests__/api/whatsapp.test.ts
+1 .M N... 100644 100644 100644 c8c6d41b98f31942e4b68ee2c565ab48c39203ec c8c6d41b98f31942e4b68ee2c565ab48c39203ec __tests__/integration/crm-lead-followup.test.ts
+1 .M N... 100644 100644 100644 d3ef88755fe22a4f03e489f95edbf75bf28ff866 d3ef88755fe22a4f03e489f95edbf75bf28ff866 __tests__/integration/ecosystem-e2e-protocols.test.ts
+1 .M N... 100644 100644 100644 7664c430b3a6e5a37cf055988cef62e5405f0b29 7664c430b3a6e5a37cf055988cef62e5405f0b29 __tests__/integration/phase8-ratelimit-tools-services.test.ts
+1 .M N... 100644 100644 100644 0de640216cede6569abd784ea4b5070414282556 0de640216cede6569abd784ea4b5070414282556 __tests__/integration/run-engine-behaviours.test.ts
+1 .M N... 100644 100644 100644 a564381b0f222feee67c408031563a6cc4cf928d a564381b0f222feee67c408031563a6cc4cf928d __tests__/integration/run-resume.test.ts
+1 .M N... 100644 100644 100644 b919cb00225d8ac8c12f4894fd077f896dd618de b919cb00225d8ac8c12f4894fd077f896dd618de __tests__/integration/runtime-acceptance-behaviours.test.ts
+1 .M N... 100644 100644 100644 d6871e26a7111985c191821ff1cfe769ff58a2db d6871e26a7111985c191821ff1cfe769ff58a2db __tests__/integration/runtime-acceptance-failures.test.ts
+1 .M N... 100644 100644 100644 0f76c1dd6385d917dee418bf036e6e21c708c60f 0f76c1dd6385d917dee418bf036e6e21c708c60f __tests__/integration/voice-campaigns.test.ts
+1 .M N... 100644 100644 100644 89f25bc88dd57d37a7d17f37acfc726f1a67010d 89f25bc88dd57d37a7d17f37acfc726f1a67010d __tests__/security/rate-limit-shared.test.ts
+1 .M N... 100644 100644 100644 b59d8e882d033b95fe536834902689b125dc5ed0 b59d8e882d033b95fe536834902689b125dc5ed0 __tests__/security/tenant-isolation.test.ts
+1 .M N... 100755 100755 100755 0ada66a6890e6d2d555930877aa0774d1c2d7eec 0ada66a6890e6d2d555930877aa0774d1c2d7eec __tests__/setup.ts
+1 .M N... 100644 100644 100644 79a040f947577a031a956a470003bcc330fec37c 79a040f947577a031a956a470003bcc330fec37c __tests__/unit/agentos-configuration-required.test.ts
+1 .M N... 100644 100644 100644 abc6c0f0bbbac13ce2d51f73ac0ffa5c3b8f4185 abc6c0f0bbbac13ce2d51f73ac0ffa5c3b8f4185 __tests__/unit/agentos-runs-pipeline.test.ts
+1 .M N... 100644 100644 100644 07bdbf8fef4459aa30b5f8e7cf661436c26c8ab2 07bdbf8fef4459aa30b5f8e7cf661436c26c8ab2 __tests__/unit/agentos-workflow-engine.test.ts
+1 .M N... 100644 100644 100644 996a0086295536c39b8266dd78359e0d42cc926f 996a0086295536c39b8266dd78359e0d42cc926f __tests__/unit/ai-provider-openai-compatible.test.ts
+1 .M N... 100644 100644 100644 c39de549c86d39dc84b4b95fd99bb0f12b83f512 c39de549c86d39dc84b4b95fd99bb0f12b83f512 __tests__/unit/ai-provider-timeout-failover.test.ts
+1 .M N... 100644 100644 100644 255adda11f48a6f4f63674eda5fc9706eba1daab 255adda11f48a6f4f63674eda5fc9706eba1daab __tests__/unit/ai-router-free-only-admin.test.ts
+1 .M N... 100644 100644 100644 5af5e9d8eae75ee0bf0147237e39dd33989e0e32 5af5e9d8eae75ee0bf0147237e39dd33989e0e32 __tests__/unit/ai-router-free-only-env-alignment.test.ts
+1 .M N... 100644 100644 100644 b78727bee41a130bf2cc2709c527a878558df08c b78727bee41a130bf2cc2709c527a878558df08c __tests__/unit/ai-router-free-only-mode.test.ts
+1 .M N... 100644 100644 100644 d0ab16dd23fc3bd42183f3d345fc138fa5da1a79 d0ab16dd23fc3bd42183f3d345fc138fa5da1a79 __tests__/unit/ai-router-free-routing.test.ts
+1 .M N... 100755 100755 100755 ca6968d70b684d77d6a45c397ae2f54d8bdbbdd3 ca6968d70b684d77d6a45c397ae2f54d8bdbbdd3 __tests__/unit/lib/ai-router.test.ts
+1 .M N... 100644 100644 100644 50c3460cb49e33340b55ae7edc1f34d3e952db55 50c3460cb49e33340b55ae7edc1f34d3e952db55 __tests__/unit/lib/api-secure-crud.test.ts
+1 .M N... 100644 100644 100644 768aca85c7c5fe2f9d95711b32b5c530a9c0a1eb 768aca85c7c5fe2f9d95711b32b5c530a9c0a1eb __tests__/unit/lib/api-security.test.ts
+1 .M N... 100755 100755 100755 cf8e397399914f3e69cf014cf51452b4d740aebc cf8e397399914f3e69cf014cf51452b4d740aebc __tests__/unit/lib/auth-v2.test.ts
+1 .M N... 100644 100644 100644 7f2219c5cd3048895e22a93f6bca5d082d42d294 7f2219c5cd3048895e22a93f6bca5d082d42d294 __tests__/unit/lib/ecosystem-control-plane.test.ts
+1 .M N... 100644 100644 100644 3b49dfecf468e0f09b2d1cddee624c7ace11c98d 3b49dfecf468e0f09b2d1cddee624c7ace11c98d __tests__/unit/lib/integrations.test.ts
+1 .M N... 100644 100644 100644 a759e35a6b5ca9f049660b08904ad442b1217385 a759e35a6b5ca9f049660b08904ad442b1217385 __tests__/unit/lib/operator-notifications.test.ts
+1 .M N... 100755 100755 100755 b14f28c68c95bd4ea27c5ace9f3671990f579ebe b14f28c68c95bd4ea27c5ace9f3671990f579ebe __tests__/unit/lib/security/session-manager.test.ts
+1 .M N... 100644 100644 100644 6e228346429e70e36eba75d49a46d879b70cc355 6e228346429e70e36eba75d49a46d879b70cc355 bun.lock
+1 .M N... 100755 100755 100755 85019b3150abf7a7e34fe3c42f01a23fe480ea89 85019b3150abf7a7e34fe3c42f01a23fe480ea89 mini-services/queue-service/index.ts
+1 .M N... 100644 100644 100644 b0e7798e53f152663f28289d3401d039e08ac038 b0e7798e53f152663f28289d3401d039e08ac038 package-lock.json
+1 .M N... 100755 100755 100755 95d78c3a9fb3b95d69d91a3c3ea7bf39adbcc291 95d78c3a9fb3b95d69d91a3c3ea7bf39adbcc291 package.json
+1 .M N... 100644 100644 100644 37bac1232f3273abdf55e0f48f98acdb01c07e26 37bac1232f3273abdf55e0f48f98acdb01c07e26 prisma/schema.mysql.prisma
+1 .M N... 100644 100644 100644 0826cdb850c37cfff14ad8b7d8f8d392b16e0d5c 0826cdb850c37cfff14ad8b7d8f8d392b16e0d5c prisma/schema.mysql.push.prisma
+1 .M N... 100644 100644 100644 5da2598fa34e6da34ae97d60be810defb659b11b 5da2598fa34e6da34ae97d60be810defb659b11b prisma/schema.prisma
+1 .M N... 100644 100644 100644 498c847f939bfa6f1284929e017f88e267b4fcdc 498c847f939bfa6f1284929e017f88e267b4fcdc scripts/classify-routes.mjs
+1 .M N... 100644 100644 100644 ba95c652a899d296ccdccc6c6959c8c9a85c1681 ba95c652a899d296ccdccc6c6959c8c9a85c1681 scripts/generate-mysql-schema.ts
+1 .M N... 100755 100755 100755 30ec7970d94f213eb9d5165bd16436ac5b01f998 30ec7970d94f213eb9d5165bd16436ac5b01f998 scripts/validate-route-auth.mjs
+1 .M N... 100755 100755 100755 1fb12feb2126acee1358180a2b5f532275642130 1fb12feb2126acee1358180a2b5f532275642130 src/__tests__/lib/auth.test.ts
+1 .M N... 100755 100755 100755 d9f26011846d4917cb03bd26dd31f55d87f06ee8 d9f26011846d4917cb03bd26dd31f55d87f06ee8 src/__tests__/lib/cron-jobs.test.ts
+1 .M N... 100755 100755 100755 d9205a24c4cc0908274bdfca6065891a3c5b3306 d9205a24c4cc0908274bdfca6065891a3c5b3306 src/__tests__/lib/job-queue.test.ts
+1 .M N... 100644 100644 100644 287be78e5f3eb800e11febbd828612156d8ff3d4 287be78e5f3eb800e11febbd828612156d8ff3d4 src/__tests__/lib/session-audience.test.ts
+1 .M N... 100644 100644 100644 87ad8f47dc5861775df7f27eddff15d87f423139 87ad8f47dc5861775df7f27eddff15d87f423139 src/__tests__/lib/session-keyspace.test.ts
+1 .M N... 100755 100755 100755 0831e3c1be0a9b86a6a824c4004c24d35ca60d1a 0831e3c1be0a9b86a6a824c4004c24d35ca60d1a src/__tests__/lib/session-manager.test.ts
+1 .M N... 100755 100755 100755 fa1429d9989e167e704d786d7e3eb029cd3502cd fa1429d9989e167e704d786d7e3eb029cd3502cd src/app/api/agent-runtime/execute/route.ts
+1 .M N... 100755 100755 100755 5f864bddfbbfb6b56a070b3c46a6c95c4b0e7850 5f864bddfbbfb6b56a070b3c46a6c95c4b0e7850 src/app/api/auth/password-reset/route.ts
+1 .M N... 100644 100644 100644 7ffea053de77b7d74aa8926aba261aa219918437 7ffea053de77b7d74aa8926aba261aa219918437 src/app/api/auth/register/route.ts
+1 .M N... 100755 100755 100755 8576f73b08368b77a3d5ed776452dd2ca2723783 8576f73b08368b77a3d5ed776452dd2ca2723783 src/app/api/emergency/action/route.ts
+1 .M N... 100755 100755 100755 fc0ddc66284290ac1c1a3991e770cf4ed6fede03 fc0ddc66284290ac1c1a3991e770cf4ed6fede03 src/app/api/emergency/route.ts
+1 .M N... 100644 100644 100644 d3a84f0b8cbc77bb926cf8ae44b79f539e382dad d3a84f0b8cbc77bb926cf8ae44b79f539e382dad src/app/api/public/contact/route.ts
+1 .M N... 100755 100755 100755 4bceea834dbed2589c7d95a5cd68b47620cd3cb6 4bceea834dbed2589c7d95a5cd68b47620cd3cb6 src/app/api/queues/[id]/items/[itemId]/route.ts
+1 .M N... 100755 100755 100755 1d1e247560c69d8d07476fa33d3824fbd79a28e2 1d1e247560c69d8d07476fa33d3824fbd79a28e2 src/app/api/queues/[id]/items/route.ts
+1 .M N... 100755 100755 100755 e3b4d049dfd157d1addecbe37d25be918dfcc3fe e3b4d049dfd157d1addecbe37d25be918dfcc3fe src/app/api/queues/[id]/process/route.ts
+1 .M N... 100755 100755 100755 c39100cf2fd2225d48a5b30bdee210326fea21a8 c39100cf2fd2225d48a5b30bdee210326fea21a8 src/app/api/queues/dead-letter/route.ts
+1 .M N... 100755 100755 100755 30c17cb08cab3de4a344995e3d311bfd825c200c 30c17cb08cab3de4a344995e3d311bfd825c200c src/app/api/queues/route.ts
+1 .M N... 100755 100755 100755 eb01081890a7c6e2f91048887fb1196c32cf5445 eb01081890a7c6e2f91048887fb1196c32cf5445 src/app/api/sms/campaigns/route.ts
+1 .M N... 100755 100755 100755 2ed73b8c8198b46594d991fc0ee9717aace46005 2ed73b8c8198b46594d991fc0ee9717aace46005 src/app/api/tenant-gateway/route.ts
+1 .M N... 100644 100644 100644 9662d2a81b8a4cf3609beaec7614ede614713d8c 9662d2a81b8a4cf3609beaec7614ede614713d8c src/app/api/v1/agents/autonomy/[id]/route.ts
+1 .M N... 100644 100644 100644 f974afb68ee4432b6d6134d0364fc5d4b92faa2a f974afb68ee4432b6d6134d0364fc5d4b92faa2a src/app/api/v1/gateway/anthropic/v1/messages/route.ts
+1 .M N... 100644 100644 100644 d14b8d3635a65a0444fada4ad426fc2f05b97623 d14b8d3635a65a0444fada4ad426fc2f05b97623 src/app/api/v1/gateway/gemini/v1beta/models/[model]/generateContent/route.ts
+1 .M N... 100644 100644 100644 fbcf2ba31175589ae3fb30fb1dca0b90bd321dcc fbcf2ba31175589ae3fb30fb1dca0b90bd321dcc src/app/api/v1/gateway/openai/v1/chat/completions/route.ts
+1 .M N... 100644 100644 100644 b4f3c9e50a880fc03af749217719544ff44d18fe b4f3c9e50a880fc03af749217719544ff44d18fe src/app/api/v1/gateway/openai/v1/responses/route.ts
+1 .M N... 100644 100644 100644 f1a461717f761b669ea25862102541d994012113 f1a461717f761b669ea25862102541d994012113 src/app/api/v1/platform/admin/hardware/route.ts
+1 .M N... 100644 100644 100644 9905f52a5d511eca8ae6b43e2ea26b3a5a997656 9905f52a5d511eca8ae6b43e2ea26b3a5a997656 src/app/api/v1/platform/workspaces/ensure/route.ts
+1 .M N... 100644 100644 100644 de1bb18a297b235ebf7c7df78e8b133a3eb73804 de1bb18a297b235ebf7c7df78e8b133a3eb73804 src/app/api/v1/voice/calls/route.ts
+1 .M N... 100644 100644 100644 8ddddcf8c760bf5e572b9c1cb9e8fcbcaae53897 8ddddcf8c760bf5e572b9c1cb9e8fcbcaae53897 src/app/api/voice/calls/route.ts
+1 .M N... 100755 100755 100755 ab01977685ba5c239dbb986e25cb3c9a25aefb68 ab01977685ba5c239dbb986e25cb3c9a25aefb68 src/app/api/whatsapp/campaigns/route.ts
+1 .M N... 100644 100644 100644 55cc2a6c9d2d7b56984dd2db00e557bd3da7b050 55cc2a6c9d2d7b56984dd2db00e557bd3da7b050 src/app/api/whatsapp/inbox/[id]/route.ts
+1 .M N... 100755 100755 100755 7b164a159d7d3601d793fdac29f8e7ef97b1cad5 7b164a159d7d3601d793fdac29f8e7ef97b1cad5 src/app/api/whatsapp/send/route.ts
+1 .M N... 100755 100755 100755 4a0773ad62e0e72d53d22f7451987dff9b80d93b 4a0773ad62e0e72d53d22f7451987dff9b80d93b src/components/panels/emergency-panel.tsx
+1 .M N... 100644 100644 100644 ce0361ef353a5cadb217cb1e0f3b12c46f0d7cf9 ce0361ef353a5cadb217cb1e0f3b12c46f0d7cf9 src/instrumentation.node.ts
+1 .M N... 100644 100644 100644 2aaf7c2b14e3432dcd0fa8c6e1540f2b1b9885cf 2aaf7c2b14e3432dcd0fa8c6e1540f2b1b9885cf src/lib/access/audit.ts
+1 .M N... 100755 100755 100755 16e387f864c9c9f8b9a26a040257f69c7dfcedbe 16e387f864c9c9f8b9a26a040257f69c7dfcedbe src/lib/agent-runtime/execution.ts
+1 .M N... 100755 100755 100755 502ecfa8a99fe2cc4a79459043ebd3419614946d 502ecfa8a99fe2cc4a79459043ebd3419614946d src/lib/agent-runtime/index.ts
+1 .M N... 100755 100755 100755 3f6ae254376b9d7e59bb05aa690dac92daf85385 3f6ae254376b9d7e59bb05aa690dac92daf85385 src/lib/ai-gateway/gateway.ts
+1 .M N... 100755 100755 100755 bcdc85824b9ed9e4053295600dbff4702f616854 bcdc85824b9ed9e4053295600dbff4702f616854 src/lib/ai-gateway/types.ts
+1 .M N... 100644 100644 100644 ee4c79f100fac948090279ed4b218e3d80230c3e ee4c79f100fac948090279ed4b218e3d80230c3e src/lib/ai-router/command-router.ts
+1 .M N... 100755 100755 100755 667ea40866a452a42955e1748f25fa323eee395f 667ea40866a452a42955e1748f25fa323eee395f src/lib/ai-router/router.ts
+1 .M N... 100755 100755 100755 030333fe79580030089fa04dd2e5dd0611b959c1 030333fe79580030089fa04dd2e5dd0611b959c1 src/lib/api-auth.ts
+1 .M N... 100755 100755 100755 a5951e14c8cd1944246c8e223f09eb44555a6591 a5951e14c8cd1944246c8e223f09eb44555a6591 src/lib/api-gateway.ts
+1 .M N... 100644 100644 100644 3e3b1f34a07391af72fc9afed25480bc0f830e94 3e3b1f34a07391af72fc9afed25480bc0f830e94 src/lib/api/bearer-session.ts
+1 .M N... 100644 100644 100644 9a9392c56e8cab4d4b62814a2051732ed9af6e11 9a9392c56e8cab4d4b62814a2051732ed9af6e11 src/lib/api/secure-route.ts
+1 .M N... 100644 100644 100644 0e1ae66c258eb0d10c06639fb5f5b717541bfd4b 0e1ae66c258eb0d10c06639fb5f5b717541bfd4b src/lib/audit-events.ts
+1 .M N... 100755 100755 100755 feec7ab63c29ace9159088a69b42dc4aa582c31c feec7ab63c29ace9159088a69b42dc4aa582c31c src/lib/auth.ts
+1 .M N... 100755 100755 100755 104756d661974344e0239d1200ed754d9cfed642 104756d661974344e0239d1200ed754d9cfed642 src/lib/cron-jobs.ts
+1 .M N... 100644 100644 100644 41f8f9d1e9b5b678f709ec45dcddf284c523b423 41f8f9d1e9b5b678f709ec45dcddf284c523b423 src/lib/dashboard/navigation.ts
+1 .M N... 100644 100644 100644 cfc14b226ee1254db2ad447f34e631fd7ec508cf cfc14b226ee1254db2ad447f34e631fd7ec508cf src/lib/governance/autonomy.ts
+1 .M N... 100644 100644 100644 27c5ecb6db3c90b2e49bc080bee0cd154702360a 27c5ecb6db3c90b2e49bc080bee0cd154702360a src/lib/governance/engine.ts
+1 .M N... 100644 100644 100644 5869de66091657bc48a5519963ba4a02cf6a504e 5869de66091657bc48a5519963ba4a02cf6a504e src/lib/governance/http.ts
+1 .M N... 100644 100644 100644 d37e5df5ee4095eb23870f7df48a01fd077477a9 d37e5df5ee4095eb23870f7df48a01fd077477a9 src/lib/governance/index.ts
+1 .M N... 100644 100644 100644 bfaca4d20b975178268c40f9745a2eaf21fdc8f6 bfaca4d20b975178268c40f9745a2eaf21fdc8f6 src/lib/governance/runtime.ts
+1 .M N... 100644 100644 100644 a89460fd5e3d6a5f771cc47c103670841b83fe3c a89460fd5e3d6a5f771cc47c103670841b83fe3c src/lib/governance/types.ts
+1 .M N... 100644 100644 100644 a412ea043380dcb8ea1a0017dbd51ef0a04a0e9a a412ea043380dcb8ea1a0017dbd51ef0a04a0e9a src/lib/integrations/connectors/messaging/httpsms.ts
+1 .M N... 100644 100644 100644 71d7f19dae4560c12003be8909259d82f62f26d1 71d7f19dae4560c12003be8909259d82f62f26d1 src/lib/integrations/workflows/lead-followup.ts
+1 .M N... 100755 100755 100755 e425a82eb498be3dbf1ebf7fdbd66d9d133265f4 e425a82eb498be3dbf1ebf7fdbd66d9d133265f4 src/lib/job-queue.ts
+1 .M N... 100644 100644 100644 c681cf542e857fd6c3cb26c146f921a3eb4a2c2b c681cf542e857fd6c3cb26c146f921a3eb4a2c2b src/lib/notifications/operator.ts
+1 .M N... 100644 100644 100644 30bbba0b922748cc44a077dc938365514c7cc115 30bbba0b922748cc44a077dc938365514c7cc115 src/lib/platform/principal.ts
+1 .M N... 100644 100644 100644 147c5c9dfb2464fde42b53f6073a5f88f0124fcb 147c5c9dfb2464fde42b53f6073a5f88f0124fcb src/lib/platform/workspaces.ts
+1 .M N... 100644 100644 100644 b0aebb32eb82f6c8a2f9771e35bdb698dfbdc748 b0aebb32eb82f6c8a2f9771e35bdb698dfbdc748 src/lib/runs/index.ts
+1 .M N... 100755 100755 100755 e85b298bab59df1bca7efefdf0d83915f61afb0b e85b298bab59df1bca7efefdf0d83915f61afb0b src/lib/self-healing/index.ts
+1 .M N... 100644 100644 100644 8742ced18867ff0eff502a7d6bed46ff2c60efeb 8742ced18867ff0eff502a7d6bed46ff2c60efeb src/lib/v1-auth.ts
+1 .M N... 100644 100644 100644 f32d29fca91300072a8ab21e5fd2227eac8102ac f32d29fca91300072a8ab21e5fd2227eac8102ac src/lib/v1.ts
+1 .M N... 100644 100644 100644 9207e413874c34eae6ad89da6ccce20fd0941bc8 9207e413874c34eae6ad89da6ccce20fd0941bc8 src/lib/voice/api-helpers.ts
+1 .M N... 100644 100644 100644 fbc58de9acdee88c4c7e9e0141f92658704e36c4 fbc58de9acdee88c4c7e9e0141f92658704e36c4 src/lib/voice/call-service.ts
+1 .M N... 100644 100644 100644 613b39b66f7bb811291aab80885ef1144cfd7870 613b39b66f7bb811291aab80885ef1144cfd7870 src/lib/voice/dialer.ts
+1 .M N... 100644 100644 100644 4dc60cdb322c25777d8f2b293b6746a60532d0f5 4dc60cdb322c25777d8f2b293b6746a60532d0f5 src/lib/voice/queue-worker.ts
+1 .M N... 100644 100644 100644 6b3192e15c46b54e5e0c2c26604bd836d55b13f3 6b3192e15c46b54e5e0c2c26604bd836d55b13f3 src/lib/webhooks/dispatcher.ts
+1 .M N... 100755 100755 100755 60b8d9d48ba7bc4d0014eb56656cc86c5473d3a8 60b8d9d48ba7bc4d0014eb56656cc86c5473d3a8 src/proxy.ts
+? .github/workflows/redis.yml
+? __tests__/integration/redis-real-workers.test.ts
+? __tests__/security/emergency-campaigns.test.ts
+? __tests__/security/emergency-communication-stop.test.ts
+? __tests__/security/emergency-controls.test.ts
+? __tests__/security/emergency-enforcement.test.ts
+? __tests__/security/emergency-proxy-gate.test.ts
+? __tests__/security/emergency-state-loader.test.ts
+? __tests__/security/emergency-worker-loop.test.ts
+? __tests__/unit/lib/api-auth-typed-errors.test.ts
+? __tests__/unit/lib/audit-events-client.test.ts
+? __tests__/unit/lib/governance/
+? artifacts/
+? docs/alo-unified/
+? docs/legal/
+? docs/reviews/2026-12-03-pr108-final-security-review.md
+? docs/reviews/2026-12-04-pr108-wp1-emergency-controls.patch
+? docs/reviews/2026-12-04-pr108-wp1-wp3-evidence.md
+? docs/reviews/2026-12-04-pr108-wp3-cross-spawn.patch
+? docs/technology-innovation-studio/
+? prisma/baselines/
+? prisma/migrations/mysql/20261202_technology_innovation_studio.sql
+? prisma/migrations/mysql/20261202_technology_innovation_studio_rollback.sql
+? scripts/test-studio-mysql-migration.sh
+? scripts/test-studio-mysql-migration.ts
+? src/__tests__/agent-runtime/
+? src/__tests__/lib/platform-workspaces.test.ts
+? src/__tests__/technology-studio/
+? src/app/api/super-admin/technology-studio/
+? src/app/dashboard/super-admin/technology-studio/
+? src/components/technology-studio/
+? src/lib/agent-runtime/resource-admission.ts
+? src/lib/governance/database-time.ts
+? src/lib/governance/emergency-state.ts
+? src/lib/governance/emergency.ts
+? src/lib/technology-studio/
+? tests/redis/

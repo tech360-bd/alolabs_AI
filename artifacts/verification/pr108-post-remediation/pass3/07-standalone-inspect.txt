@@ -1,0 +1,8 @@
+# Standalone bundle inspection, 2026-12-05T06:13:06Z
+@prisma/client@6.19.2  .next/standalone/node_modules/@prisma/client
+bcrypt@6.0.0  .next/standalone/node_modules/bcrypt
+better-sqlite3@11.10.0  .next/standalone/node_modules/better-sqlite3
+package directories under standalone/node_modules: 82
+inspect exit=0
+--- any minimatch in the vulnerable range 11.0.6-11.0.9? ---
+none

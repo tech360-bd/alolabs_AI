@@ -6,6 +6,8 @@ import { hashSessionToken, sessionKey, legacySessionKey } from './session-token'
 import { removeSessionFromIndex, removeSessionIndexEntry, userSessionsKey } from './session-index';
 import { audienceForRole, audienceForToken, type Audience } from './access/surfaces';
 import { recordAccessViolation } from './access/audit';
+import { loadGovernanceState } from './governance/emergency-state';
+import { databaseNowMs } from './governance/database-time';
 
 const SALT_ROUNDS = 12;
 const JWT_EXPIRES_IN = '24h';
@@ -148,6 +150,30 @@ async function loadSessionOwner(userId: string): Promise<{ role: string; isActiv
   return { role: owner.role, isActive: owner.isActive !== false };
 }
 
+/**
+ * Instant of the last platform-wide session revocation, or null.
+ *
+ * The `revoke_sessions` emergency control marks every existing session row
+ * revoked AND records this floor. The floor closes the race in which a session
+ * is created between the floor being written and the rows being updated, and it
+ * invalidates legacy Settings-backed sessions that the row update cannot reach.
+ *
+ * An unreadable state yields null: the primary revocation is materialised on
+ * the session rows themselves (read from the same database), so an unreadable
+ * `Settings` table does not grant access — it only means the floor cannot be
+ * checked.
+ */
+async function sessionRevocationFloor(): Promise<number | null> {
+  try {
+    const state = await loadGovernanceState();
+    if (state.source !== 'database' || !state.sessionsRevokedAt) return null;
+    const floor = Date.parse(state.sessionsRevokedAt);
+    return Number.isFinite(floor) ? floor : null;
+  } catch {
+    return null;
+  }
+}
+
 function toSessionRecord(row: PrismaSessionRow): SessionRecord {
   return {
     id: row.id,
@@ -174,6 +200,13 @@ export async function createSessionToken(userId: string, options: SessionCreateO
     ? options.ttlHours
     : SESSION_TTL_HOURS;
   const expiresAt = new Date(now.getTime() + ttlHours * 60 * 60 * 1000);
+  // `createdAt` is stamped with the database clock, because the revocation floor
+  // written by the `revoke_sessions` emergency control is compared with it in
+  // every process: both sides have to be the same clock, or a host that has
+  // drifted decides who gets logged out (see `./governance/database-time`).
+  // Expiry and idle tracking stay on the application clock, which is what
+  // verifies them.
+  const createdAt = new Date(await databaseNowMs());
   const pendingHash = `pending:${crypto.randomBytes(24).toString('hex')}`;
   const session = await db.session.create({
     data: {
@@ -185,7 +218,7 @@ export async function createSessionToken(userId: string, options: SessionCreateO
       ipAddress: options.ipAddress?.slice(0, 191),
       userAgent: options.userAgent?.slice(0, 191),
       isRefreshToken: options.isRefreshToken ?? false,
-      createdAt: now,
+      createdAt,
       lastUsedAt: now,
       expiresAt,
     },
@@ -248,6 +281,12 @@ async function verifyJwtSession(
   const row = await db.session.findUnique({ where: { id: payload.jti } }) as PrismaSessionRow | null;
   if (!row || row.revokedAt || row.tokenHash !== hashSessionToken(token)) return null;
   if (row.userId !== payload.userId || row.audience !== payload.aud) return null;
+
+  const floor = await sessionRevocationFloor();
+  if (floor !== null && row.createdAt.getTime() <= floor) {
+    await db.session.update({ where: { id: row.id }, data: { revokedAt: new Date() } }).catch(() => undefined);
+    return null;
+  }
 
   const record = toSessionRecord(row);
   const now = new Date();
@@ -332,6 +371,15 @@ async function verifyLegacySession(
   if (!record || isSessionExpired(record, now)) {
     await deleteSessionToken(token);
     return null;
+  }
+
+  const floor = await sessionRevocationFloor();
+  if (floor !== null) {
+    const createdAt = Date.parse(record.createdAt);
+    if (!Number.isFinite(createdAt) || createdAt <= floor) {
+      await deleteSessionToken(token);
+      return null;
+    }
   }
 
   const owner = await loadSessionOwner(record.userId);

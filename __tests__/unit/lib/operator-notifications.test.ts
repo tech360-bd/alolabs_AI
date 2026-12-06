@@ -5,6 +5,13 @@ const store = { rows: [] as Array<Record<string, unknown>> };
 
 vi.mock('@/lib/db', () => ({
   db: {
+    // `notifyOperator` consults the emergency controls before it pushes to the
+    // operator webhook, and fails closed when they cannot be read. These tests
+    // are about notification bookkeeping, so they model a readable emergency
+    // state with nothing engaged. The gate under an engaged control is covered
+    // against a real database in
+    // __tests__/security/emergency-communication-stop.test.ts.
+    settings: { findMany: vi.fn(async () => []) },
     notification: {
       findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
         const metadata = (where.metadata as { contains: string } | undefined)?.contains ?? '';

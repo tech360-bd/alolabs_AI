@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { cancelJob, completeJob, dequeue, failJob, type QueueItemData } from '../../src/lib/job-queue'
+import { assertDispatchAllowed, cancelJob, completeJob, dequeue, failJob, QueueStoppedError, type QueueItemData } from '../../src/lib/job-queue'
 import { createServer } from 'http'
 import { Server } from 'socket.io'
 import { mayOperateQueues } from '../../src/lib/access/queue'
@@ -227,6 +227,20 @@ io.on('connection', (socket) => {
         typeof priority === 'number' && Number.isFinite(priority)
           ? Math.min(100, Math.max(0, Math.round(priority)))
           : 5
+
+      // Emergency controls: this handler writes the row directly instead of
+      // going through `enqueue()`, so it must apply the same dispatch gate
+      // itself — otherwise a stopped queue still accepts work over the socket.
+      // Fails closed: an unreadable emergency state closes the gate too.
+      try {
+        await assertDispatchAllowed(jobType.trim())
+      } catch (err) {
+        if (err instanceof QueueStoppedError) {
+          socket.emit('job:error', { event: 'job:enqueue', error: 'QUEUE_STOPPED', reason: err.message })
+          return
+        }
+        throw err
+      }
 
       // Find queue by name
       const queueRecord = await db.jobQueue.findUnique({ where: { name: queue.trim() } })

@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ALO Live Scene — রিয়েল-টাইম মার্কেটিং স্টুডিও</title>
+  <meta name="description" content="Real-time marketing scene: 2D character video, Bangla and English voice-over, procedural music, and video export in the browser.">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="dot" aria-hidden="true"></span> ALO Live Scene</div>
+    <div class="top-actions">
+      <button id="uiLang" class="ghost" type="button" aria-label="Switch interface language">EN</button>
+      <button id="liveBtn" class="live" type="button">
+        <span class="icon-live" aria-hidden="true"></span> <span data-bn="লাইভ" data-en="Go live">লাইভ</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage-wrap" aria-label="Scene">
+      <div class="stage" id="stage">
+        <video id="humanVideo" class="human" hidden playsinline></video>
+        <canvas id="scene" width="720" height="1280" aria-label="Live scene"></canvas>
+        <button id="liveExit" class="live-exit" type="button" aria-label="Exit live mode" hidden>✕</button>
+      </div>
+      <div class="stage-bar">
+        <button id="playBtn" class="primary" type="button">
+          <span id="playIcon" class="icon-play" aria-hidden="true"></span> <span id="playLabel" data-bn="ভয়েস চালান" data-en="Play voice">ভয়েস চালান</span>
+        </button>
+        <button id="recBtn" type="button">
+          <span class="icon-record" aria-hidden="true"></span> <span id="recLabel" data-bn="রেকর্ড" data-en="Record">রেকর্ড</span>
+        </button>
+        <span id="status" class="status" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Controls">
+      <nav class="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-tab="character" data-bn="চরিত্র" data-en="Character">চরিত্র</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="voice" data-bn="ভয়েস" data-en="Voice">ভয়েস</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="music" data-bn="মিউজিক" data-en="Music">মিউজিক</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="export" data-bn="এক্সপোর্ট" data-en="Export">এক্সপোর্ট</button>
+      </nav>
+
+      <div class="tab-panel" id="panel-character" role="tabpanel">
+        <h2 data-bn="চরিত্র বেছে নিন" data-en="Choose a character">চরিত্র বেছে নিন</h2>
+        <div id="characters" class="cards"></div>
+
+        <h2 data-bn="অনুভূতি" data-en="Emotion">অনুভূতি</h2>
+        <div id="emotions" class="chips"></div>
+
+        <h2 data-bn="ব্র্যান্ড" data-en="Brand">ব্র্যান্ড</h2>
+        <div class="row">
+          <label class="field">
+            <span data-bn="ব্র্যান্ড রঙ" data-en="Brand colour">ব্র্যান্ড রঙ</span>
+            <input id="brandColor" type="color" value="#0f766e">
+          </label>
+          <div id="brandPresets" class="swatches"></div>
+        </div>
+        <div class="row">
+          <label class="field grow">
+            <span data-bn="নাম" data-en="Name">নাম</span>
+            <input id="nameTag" type="text" maxlength="24" autocomplete="off">
+          </label>
+          <label class="field grow">
+            <span data-bn="পদবি" data-en="Role">পদবি</span>
+            <input id="roleTag" type="text" maxlength="28" autocomplete="off">
+          </label>
+        </div>
+        <div class="row">
+          <label class="field">
+            <span data-bn="লোগো" data-en="Logo">লোগো</span>
+            <input id="logoInput" type="file" accept="image/*">
+          </label>
+          <button id="logoClear" type="button" class="ghost" data-bn="লোগো সরান" data-en="Remove logo">লোগো সরান</button>
+        </div>
+        <label class="field">
+          <span data-bn="ব্যাকড্রপ" data-en="Backdrop">ব্যাকড্রপ</span>
+          <select id="backdropSelect">
+            <option value="none" data-bn="কোনোটিই না" data-en="None">কোনোটিই না</option>
+            <option value="studio" data-bn="স্টুডিও" data-en="Studio">স্টুডিও</option>
+            <option value="shop" data-bn="দোকান" data-en="Shop">দোকান</option>
+            <option value="podium" data-bn="পোডিয়াম" data-en="Podium">পোডিয়াম</option>
+            <option value="custom" data-bn="নিজের ছবি" data-en="Own image">নিজের ছবি</option>
+          </select>
+        </label>
+        <input id="backdropInput" type="file" accept="image/*" hidden>
+      </div>
+
+      <div class="tab-panel" id="panel-voice" role="tabpanel" hidden>
+        <h2 data-bn="ভয়েসের ধরন" data-en="Voice source">ভয়েসের ধরন</h2>
+        <div class="chips" id="voiceSources">
+          <button type="button" class="chip" data-source="sample" data-bn="নমুনা" data-en="Samples">নমুনা</button>
+          <button type="button" class="chip" data-source="custom" data-bn="নিজের লেখা" data-en="Own text">নিজের লেখা</button>
+          <button type="button" class="chip" data-source="record" data-bn="রেকর্ড" data-en="Record">রেকর্ড</button>
+        </div>
+
+        <div id="voice-sample" class="voice-block">
+          <p class="hint" data-bn="বাংলা ও ইংরেজি voice-over নমুনা। মুখের নড়া অডিওর শক্তি অনুসরণ করে—এটি phoneme-level lip-sync নয়।" data-en="Bangla and English voice-over samples. Mouth movement follows audio energy; this is not phoneme-level lip-sync.">বাংলা ও ইংরেজি voice-over নমুনা। মুখের নড়া অডিওর শক্তি অনুসরণ করে—এটি phoneme-level lip-sync নয়।</p>
+          <div id="sampleList" class="list"></div>
+        </div>
+
+        <div id="voice-custom" class="voice-block" hidden>
+          <label class="field">
+            <span data-bn="আপনার স্ক্রিপ্ট" data-en="Your script">আপনার স্ক্রিপ্ট</span>
+            <textarea id="script" rows="3" maxlength="600" data-bn-ph="এখানে বাংলা বা ইংরেজিতে আপনার প্রচারের লেখা লিখুন…" data-en-ph="Type your promotional script here in Bangla or English…" placeholder="এখানে বাংলা বা ইংরেজিতে আপনার প্রচারের লেখা লিখুন…"></textarea>
+          </label>
+          <label class="field">
+            <span data-bn="স্থানীয় AI মডেল (Ollama)" data-en="Local AI model (Ollama)">স্থানীয় AI মডেল (Ollama)</span>
+            <select id="ollamaModel" aria-label="Ollama model" disabled>
+              <option value="" data-bn="মডেল খোঁজা হচ্ছে…" data-en="Looking for models…">মডেল খোঁজা হচ্ছে…</option>
+            </select>
+          </label>
+          <button id="generateScriptBtn" type="button" data-bn="স্থানীয় AI দিয়ে স্ক্রিপ্ট লিখুন" data-en="Write script with local AI" disabled>স্থানীয় AI দিয়ে স্ক্রিপ্ট লিখুন</button>
+          <p id="ollamaStatus" class="hint" role="status" aria-live="polite" data-bn="Ollama ইনস্টল ও চালু থাকলে এই কম্পিউটারেই স্ক্রিপ্ট তৈরি হবে; কোনো cloud-এ পাঠানো হয় না।" data-en="With Ollama installed and running, scripts are generated on this computer and are not sent to a cloud service.">Ollama ইনস্টল ও চালু থাকলে এই কম্পিউটারেই স্ক্রিপ্ট তৈরি হবে; কোনো cloud-এ পাঠানো হয় না।</p>
+          <div class="row">
+            <label class="field grow">
+              <span data-bn="ভাষা" data-en="Language">ভাষা</span>
+              <select id="ttsLang">
+                <option value="bn-BD">বাংলা (বাংলাদেশ)</option>
+                <option value="bn-IN">বাংলা (ভারত)</option>
+                <option value="en-US">English (US)</option>
+                <option value="en-GB">English (UK)</option>
+                <option value="en-IN">English (India)</option>
+              </select>
+            </label>
+            <label class="field grow">
+              <span data-bn="ডিভাইস ভয়েস" data-en="Device voice">ডিভাইস ভয়েস</span>
+              <select id="ttsVoice"></select>
+            </label>
+          </div>
+          <label class="field">
+            <span><span data-bn="গতি" data-en="Speed">গতি</span> <output id="ttsRateOut">1.0</output></span>
+            <input id="ttsRate" type="range" min="0.7" max="1.4" step="0.05" value="1">
+          </label>
+          <button id="speakBtn" type="button" class="primary" data-bn="বলুন" data-en="Speak">বলুন</button>
+          <p class="hint" id="ttsHint" data-bn="ডিভাইসের নিজস্ব ভয়েস ব্যবহৃত হয়, তাই লিপ-সিঙ্ক আনুমানিক এবং রেকর্ড করা ভিডিওতে এই ভয়েস থাকে না। নিখুঁত লিপ-সিঙ্ক ও রেকর্ডিংয়ের জন্য ‘নমুনা’ বা ‘রেকর্ড’ ব্যবহার করুন।" data-en="This uses the device's own voice, so the lip-sync is approximate and the voice is not captured in recorded video. Use Samples or Record for exact lip-sync and recording.">ডিভাইসের নিজস্ব ভয়েস ব্যবহৃত হয়, তাই লিপ-সিঙ্ক আনুমানিক এবং রেকর্ড করা ভিডিওতে এই ভয়েস থাকে না। নিখুঁত লিপ-সিঙ্ক ও রেকর্ডিংয়ের জন্য ‘নমুনা’ বা ‘রেকর্ড’ ব্যবহার করুন।</p>
+        </div>
+
+        <div id="voice-record" class="voice-block" hidden>
+          <p class="hint" data-bn="নিজের কণ্ঠ রেকর্ড করে প্লে করুন। মুখের নড়া কণ্ঠের অডিও-শক্তি অনুসরণ করে; এটি phoneme-level lip-sync নয়।" data-en="Record and play your voice. Mouth movement follows audio energy; this is not phoneme-level lip-sync.">নিজের কণ্ঠ রেকর্ড করে প্লে করুন। মুখের নড়া কণ্ঠের অডিও-শক্তি অনুসরণ করে; এটি phoneme-level lip-sync নয়।</p>
+          <button id="micBtn" type="button" class="primary" data-bn="রেকর্ড শুরু" data-en="Start recording">রেকর্ড শুরু</button>
+          <p id="micStatus" class="hint" role="status"></p>
+          <a id="micDownload" class="link" hidden download="voice-recording.webm" data-bn="অডিও ডাউনলোড" data-en="Download audio">অডিও ডাউনলোড</a>
+        </div>
+
+        <h2 data-bn="মিক্স" data-en="Mix">মিক্স</h2>
+        <label class="field">
+          <span><span data-bn="ভয়েস ভলিউম" data-en="Voice volume">ভয়েস ভলিউম</span> <output id="voiceVolumeOut">100%</output></span>
+          <input id="voiceVolume" type="range" min="0" max="1" step="0.05" value="1">
+        </label>
+        <label class="check">
+          <input id="duckToggle" type="checkbox" checked>
+          <span data-bn="ভয়েস চললে মিউজিক কমান" data-en="Lower the music while the voice plays">ভয়েস চললে মিউজিক কমান</span>
+        </label>
+      </div>
+
+      <div class="tab-panel" id="panel-music" role="tabpanel" hidden>
+        <h2 data-bn="মিউজিক" data-en="Music">মিউজিক</h2>
+        <div id="musicPresets" class="chips"></div>
+        <label class="field">
+          <span><span data-bn="মিউজিক ভলিউম" data-en="Music volume">মিউজিক ভলিউম</span> <output id="musicVolumeOut">55%</output></span>
+          <input id="musicVolume" type="range" min="0" max="1" step="0.05" value="0.55">
+        </label>
+        <label class="check">
+          <input id="musicVideo" type="checkbox">
+          <span data-bn="মিউজিক ভিডিও মোড (চরিত্র বিটে নাচে, ট্যাগলাইন বিটে ফুটে ওঠে)" data-en="Music video mode (character dances to the beat, tagline pops on the beat)">মিউজিক ভিডিও মোড (চরিত্র বিটে নাচে, ট্যাগলাইন বিটে ফুটে ওঠে)</span>
+        </label>
+        <label class="field">
+          <span data-bn="ট্যাগলাইন" data-en="Tagline">ট্যাগলাইন</span>
+          <input id="tagline" type="text" maxlength="80" autocomplete="off">
+        </label>
+        <p class="hint" id="bpmLabel"></p>
+      </div>
+
+      <div class="tab-panel" id="panel-export" role="tabpanel" hidden>
+        <h2 data-bn="অ্যাসপেক্ট" data-en="Aspect">অ্যাসপেক্ট</h2>
+        <div class="chips" id="aspectChips">
+          <button type="button" class="chip" data-aspect="9:16" data-bn="৯:১৬ (রিল/শর্টস)" data-en="9:16 (Reels/Shorts)">৯:১৬ (রিল/শর্টস)</button>
+          <button type="button" class="chip" data-aspect="16:9" data-bn="১৬:৯ (ইউটিউব)" data-en="16:9 (YouTube)">১৬:৯ (ইউটিউব)</button>
+        </div>
+
+        <h2 data-bn="ভিডিও রেকর্ড" data-en="Record video">ভিডিও রেকর্ড</h2>
+        <p class="hint" data-bn="‘রেকর্ড’ চাপুন, তারপর ভয়েস ও মিউজিক চালান। ‘রেকর্ডিং বন্ধ’ চাপলে ভিডিও ফাইল ডাউনলোড করা যাবে।" data-en="Press Record, then play the voice and music. Press Stop recording to get the video file.">‘রেকর্ড’ চাপুন, তারপর ভয়েস ও মিউজিক চালান। ‘রেকর্ডিং বন্ধ’ চাপলে ভিডিও ফাইল ডাউনলোড করা যাবে।</p>
+        <div class="row">
+          <a id="recDownload" class="link" hidden download="alo-live-scene.webm" data-bn="ভিডিও ডাউনলোড" data-en="Download video">ভিডিও ডাউনলোড</a>
+          <button id="recShare" type="button" class="ghost" hidden data-bn="শেয়ার" data-en="Share">শেয়ার</button>
+        </div>
+        <p id="recInfo" class="hint" role="status"></p>
+
+        <h2 data-bn="লাইভ" data-en="Live">লাইভ</h2>
+        <p class="hint" data-bn="‘লাইভ’ চাপলে পুরো স্ক্রিনে শুধু সিন দেখা যাবে। স্ক্রিন শেয়ার বা OBS দিয়ে যেকোনো প্ল্যাটফর্মে সরাসরি সম্প্রচার করতে পারবেন।" data-en="Go live shows only the scene full screen. Use screen sharing or OBS to broadcast to any platform.">‘লাইভ’ চাপলে পুরো স্ক্রিনে শুধু সিন দেখা যাবে। স্ক্রিন শেয়ার বা OBS দিয়ে যেকোনো প্ল্যাটফর্মে সরাসরি সম্প্রচার করতে পারবেন।</p>
+        <div class="row">
+          <button id="shareBtn" type="button" class="ghost" data-bn="লিংক শেয়ার" data-en="Share link">লিংক শেয়ার</button>
+          <button id="copyBtn" type="button" class="ghost" data-bn="লিংক কপি" data-en="Copy link">লিংক কপি</button>
+        </div>
+
+        <h2 data-bn="সিস্টেম" data-en="System">সিস্টেম</h2>
+        <p class="hint" id="sizeInfo"></p>
+        <p class="hint" id="engineInfo" data-bn="GPU মানব-ভিডিও ইঞ্জিন স্লট প্রস্তুত: window.aloScene.attachHumanStream(stream)।" data-en="GPU human-video engine slot is ready: window.aloScene.attachHumanStream(stream).">GPU মানব-ভিডিও ইঞ্জিন স্লট প্রস্তুত: window.aloScene.attachHumanStream(stream)।</p>
+        <button id="resetBtn" type="button" class="ghost" data-bn="সেটিংস রিসেট" data-en="Reset settings">সেটিংস রিসেট</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

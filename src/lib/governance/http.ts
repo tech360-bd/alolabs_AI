@@ -22,6 +22,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { enforceGovernance, toActorRole } from './runtime';
+import { loadGovernanceState } from './emergency-state';
 import {
   consumeApproval,
   createBoundApproval,
@@ -225,6 +226,139 @@ function summarise(decision: GovernanceDecision) {
     catalogVersion: decision.catalogVersion,
     degraded: decision.degraded,
   };
+}
+
+/* ── Emergency gate for HTTP handlers ─────────────────────────────────────── */
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * `outbound` additionally honours the external-communication stop; `mutating`
+ * covers every other state-changing request.
+ */
+export type EmergencyHttpKind = 'mutating' | 'outbound';
+
+export interface EmergencyHttpDecision {
+  allowed: boolean;
+  /** The control that refused the request, or `state_unavailable`. */
+  control: 'global_stop' | 'read_only' | 'stop_communication' | 'state_unavailable' | null;
+  reason: string;
+}
+
+const ALLOWED_EMERGENCY_DECISION: EmergencyHttpDecision = Object.freeze({
+  allowed: true,
+  control: null,
+  reason: '',
+});
+
+/**
+ * Decide whether the emergency controls permit a request.
+ *
+ * Reads (`GET`/`HEAD`/`OPTIONS`) are always allowed: an incident response needs
+ * to see the system. Everything else is refused when a global stop or read-only
+ * mode is engaged, when external communication is stopped and the request is
+ * outbound, or when the emergency state cannot be read at all (fail closed).
+ */
+export async function evaluateHttpEmergency(
+  method: string,
+  kind: EmergencyHttpKind = 'mutating',
+): Promise<EmergencyHttpDecision> {
+  if (SAFE_METHODS.has(String(method).toUpperCase())) return ALLOWED_EMERGENCY_DECISION;
+
+  const state = await loadGovernanceState();
+  if (state.source === 'unavailable') {
+    return {
+      allowed: false,
+      control: 'state_unavailable',
+      reason: 'Emergency controls could not be read; state-changing requests are refused until governance state is readable.',
+    };
+  }
+  if (state.globalStop) {
+    return {
+      allowed: false,
+      control: 'global_stop',
+      reason: 'A global emergency stop is active: state-changing requests are suspended.',
+    };
+  }
+  if (state.readOnly) {
+    return {
+      allowed: false,
+      control: 'read_only',
+      reason: 'Read-only mode is active: state-changing requests are suspended until an owner lifts it.',
+    };
+  }
+  if (kind === 'outbound' && state.externalCommsStopped) {
+    return {
+      allowed: false,
+      control: 'stop_communication',
+      reason: 'External communication is suspended platform-wide.',
+    };
+  }
+  return ALLOWED_EMERGENCY_DECISION;
+}
+
+/** 503 response for a request the emergency controls refuse. */
+export function emergencyHttpResponse(
+  decision: EmergencyHttpDecision,
+  requestId?: string,
+): NextResponse {
+  return NextResponse.json(
+    {
+      error: {
+        code: 'emergency_stop',
+        message: decision.reason,
+        details: { control: decision.control },
+      },
+      ...(requestId ? { requestId } : {}),
+      success: false,
+    },
+    {
+      status: 503,
+      headers: {
+        'retry-after': '60',
+        ...(requestId ? { 'x-request-id': requestId } : {}),
+      },
+    },
+  );
+}
+
+/**
+ * Convenience for handlers that just need "block or continue": returns a
+ * ready-to-send response when the request is refused, otherwise `null`.
+ */
+export async function emergencyMutationResponse(
+  method: string,
+  options: { kind?: EmergencyHttpKind; requestId?: string } = {},
+): Promise<NextResponse | null> {
+  const decision = await evaluateHttpEmergency(method, options.kind ?? 'mutating');
+  return decision.allowed ? null : emergencyHttpResponse(decision, options.requestId);
+}
+
+/**
+ * Thrown form of the gate, for call sites that cannot return a response:
+ * library functions and service-layer chokepoints (for example `startCall`,
+ * which every voice route reaches). Route wrappers map it back to the canonical
+ * 503 with `emergencyHttpResponse(error.decision)`; nothing that catches a bare
+ * `Error` can mistake it for an ordinary failure, because it carries its own
+ * `status` and `code`.
+ */
+export class EmergencyStopError extends Error {
+  readonly status = 503;
+  readonly code = 'emergency_stop';
+
+  constructor(readonly decision: EmergencyHttpDecision) {
+    super(decision.reason);
+    this.name = 'EmergencyStopError';
+  }
+}
+
+/** Throw `EmergencyStopError` when the emergency controls refuse the action. */
+export async function assertHttpEmergency(
+  method: string,
+  kind: EmergencyHttpKind = 'mutating',
+): Promise<void> {
+  const decision = await evaluateHttpEmergency(method, kind);
+  if (!decision.allowed) throw new EmergencyStopError(decision);
 }
 
 /** Read an approval id from the `x-approval-id` header, falling back to the body. */

@@ -17,6 +17,11 @@ const mockedDb = vi.hoisted(() => ({
     updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     groupBy: vi.fn().mockResolvedValue([]),
   },
+  // Emergency-control state. No rows = no control engaged; a rejected read
+  // makes the queue fail closed.
+  settings: {
+    findMany: vi.fn(),
+  },
 }));
 vi.mock('@/lib/db', () => ({ db: {
   ...mockedDb,
@@ -32,7 +37,11 @@ import {
   getDeadLetterQueue,
   retryDeadLetterJob,
   getQueueStats,
+  assertDispatchAllowed,
+  QueueStoppedError,
+  reclaimExpiredLeases,
 } from '@/lib/job-queue';
+import { resetGovernanceStateCache } from '@/lib/governance/emergency-state';
 
 function makeQueueItem(overrides: Record<string, unknown> = {}) {
   return {
@@ -57,6 +66,8 @@ function makeQueueItem(overrides: Record<string, unknown> = {}) {
 describe('Job Queue', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockedDb.settings.findMany.mockResolvedValue([]);
+    resetGovernanceStateCache();
     mockedDb.jobQueue.findUnique.mockResolvedValue(null);
     mockedDb.jobQueue.create.mockResolvedValue({ id: 'queue-1', name: 'emails', maxRetries: 3, isActive: true, concurrency: 1 });
     mockedDb.queueItem.create.mockImplementation(async (args: any) => ({
@@ -333,6 +344,79 @@ describe('Job Queue', () => {
       expect(result.pending).toBe(0);
       expect(result.failed).toBe(0);
       expect(result.total).toBe(3);
+    });
+  });
+
+  // ─── emergency controls ──────────────────────────────────────
+  // End-to-end coverage of these gates against a real database lives in
+  // __tests__/security/emergency-controls.test.ts and
+  // __tests__/security/emergency-enforcement.test.ts.
+
+  describe('emergency controls', () => {
+    const stopped = [{ key: 'emergency_stop_queues', value: JSON.stringify({ enabled: true }) }];
+    const gpuStopped = [{ key: 'emergency_stop_gpu', value: JSON.stringify({ enabled: true }) }];
+
+    it('enqueue refuses to accept work while queues are stopped', async () => {
+      mockedDb.settings.findMany.mockResolvedValue(stopped);
+      resetGovernanceStateCache();
+      await expect(enqueue('emails', 'send', {})).rejects.toBeInstanceOf(QueueStoppedError);
+      expect(mockedDb.queueItem.create).not.toHaveBeenCalled();
+    });
+
+    it('enqueue refuses GPU-class work while GPU jobs are stopped', async () => {
+      mockedDb.settings.findMany.mockResolvedValue(gpuStopped);
+      resetGovernanceStateCache();
+      await expect(enqueue('renders', 'gpu.render', {})).rejects.toBeInstanceOf(QueueStoppedError);
+      // Ordinary work still queues.
+      mockedDb.jobQueue.findUnique.mockResolvedValue({ id: 'queue-1' });
+      await expect(enqueue('emails', 'send', {})).resolves.toMatchObject({ jobType: 'send' });
+    });
+
+    it('dequeue claims nothing while queues are stopped', async () => {
+      mockedDb.settings.findMany.mockResolvedValue(stopped);
+      resetGovernanceStateCache();
+      mockedDb.jobQueue.findUnique.mockResolvedValue({ id: 'queue-1' });
+      await expect(dequeue('emails')).resolves.toBeNull();
+      expect(mockedDb.queueItem.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('dequeue skips GPU-class work while GPU jobs are stopped', async () => {
+      mockedDb.settings.findMany.mockResolvedValue(gpuStopped);
+      resetGovernanceStateCache();
+      mockedDb.jobQueue.findUnique.mockResolvedValue({ id: 'queue-1' });
+      mockedDb.queueItem.findFirst.mockResolvedValue(makeQueueItem({ id: 'gpu-1', jobType: 'media.generate' }));
+      await expect(dequeue('renders')).resolves.toBeNull();
+      expect(mockedDb.queueItem.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('retrying a dead letter is dispatch and is refused during a stop', async () => {
+      mockedDb.settings.findMany.mockResolvedValue(stopped);
+      resetGovernanceStateCache();
+      mockedDb.queueItem.findUnique.mockResolvedValue(makeQueueItem({ id: 'dl1', status: 'failed', attempts: 3 }));
+      await expect(retryDeadLetterJob('dl1')).rejects.toBeInstanceOf(QueueStoppedError);
+      expect(mockedDb.queueItem.update).not.toHaveBeenCalled();
+    });
+
+    it('expired leases are not re-queued during a stop', async () => {
+      mockedDb.settings.findMany.mockResolvedValue(stopped);
+      resetGovernanceStateCache();
+      await expect(reclaimExpiredLeases()).resolves.toEqual({ requeued: 0, deadLettered: 0 });
+      expect(mockedDb.queueItem.findMany).not.toHaveBeenCalled();
+    });
+
+    it('the state loader is consulted once per cache window, not per call', async () => {
+      resetGovernanceStateCache();
+      await assertDispatchAllowed('send');
+      await assertDispatchAllowed('send');
+      await assertDispatchAllowed('gpu.render');
+      expect(mockedDb.settings.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails closed when the emergency state cannot be read', async () => {
+      mockedDb.settings.findMany.mockRejectedValue(new Error('settings table unavailable'));
+      resetGovernanceStateCache();
+      await expect(enqueue('emails', 'send', {})).rejects.toBeInstanceOf(QueueStoppedError);
+      expect(mockedDb.queueItem.create).not.toHaveBeenCalled();
     });
   });
 });

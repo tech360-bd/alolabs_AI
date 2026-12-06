@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyAuth } from '@/lib/api-auth';
+import { emergencyMutationResponse } from '@/lib/governance/http';
 import {
   getConversationMessages,
   markConversationRead,
@@ -46,6 +47,14 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireCompanyAuth();
+    // Emergency controls: an agent reply leaves the platform through the
+    // WhatsApp API, so the communication stop applies, as do a global stop,
+    // read-only mode and an unreadable emergency state. The check runs after
+    // authentication (an anonymous caller is told to log in, not that an
+    // incident is on) and before anything is sent or written.
+    const emergencyBlock = await emergencyMutationResponse(request.method, { kind: 'outbound' });
+    if (emergencyBlock) return emergencyBlock;
+
     const { id } = await context.params;
     const conversationId = decodeURIComponent(id);
 

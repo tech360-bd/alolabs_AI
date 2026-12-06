@@ -29,6 +29,11 @@ import {
 import { BaseAIProvider } from './provider-base';
 
 import { isProviderAvailable, recordProviderUsage } from './free-tier-quota-tracker';
+import {
+  loadGovernanceState,
+  peekGovernanceState,
+} from '@/lib/governance/emergency-state';
+import type { GovernanceState } from '@/lib/governance/types';
 
 // ─── Constants ──────────────────────────────────────────────────────
 
@@ -117,6 +122,19 @@ export interface RoutingDecisionRecord {
 
 export type RoutingDecisionRecorder = (record: RoutingDecisionRecord) => void | Promise<void>;
 
+/** Global emergency stop: every inference call is refused until an owner lifts it. */
+class AIEmergencyStopError extends AIRouterError {
+  constructor() {
+    super(
+      'A global emergency stop is active: AI inference is suspended until an owner lifts it.',
+      undefined,
+      503,
+      false,
+    );
+    this.name = 'AIEmergencyStopError';
+  }
+}
+
 const INIT_RETRY_MS = 60_000;
 
 interface UsageRecordInternal {
@@ -133,6 +151,13 @@ interface UsageRecordInternal {
 
 export class AIRouter {
   private providers = new Map<AIProvider, ProviderEntry>();
+  /**
+   * Emergency posture, refreshed from the authoritative governance state before
+   * every inference call. The paid ceiling starts ON: until a read succeeds, an
+   * unreadable emergency state must not look like "paid services are allowed".
+   */
+  private emergencyPaidCeiling = true;
+  private emergencyGlobalStop = false;
   private usageHistory: UsageRecordInternal[] = [];
   private loadBalanceConfig: AILoadBalanceConfig = {
     strategy: 'round-robin',
@@ -237,6 +262,31 @@ export class AIRouter {
     return { ...this.loadBalanceConfig };
   }
 
+  // ─── Emergency controls ─────────────────────────────────────────
+
+  private applyEmergencyState(state: GovernanceState | null): void {
+    if (!state) return; // no fresh read: keep the last posture (fail closed by default)
+    this.emergencyPaidCeiling = state.source === 'unavailable' || state.paidDisabled;
+    this.emergencyGlobalStop = state.globalStop;
+  }
+
+  /**
+   * Read the emergency controls now.
+   *
+   * `chat`, `streamChat` and `createEmbeddings` call this before every
+   * request. A caller that uses the synchronous `route()` on its own must call
+   * it first: until this process has read the state, the paid ceiling is closed
+   * and a global stop is assumed (fail closed).
+   */
+  async refreshEmergencyState(): Promise<void> {
+    this.applyEmergencyState(await loadGovernanceState());
+  }
+
+  private assertNoGlobalStop(): void {
+    if (!this.emergencyGlobalStop) return;
+    throw new AIEmergencyStopError();
+  }
+
   // ─── Routing Decision ───────────────────────────────────────────
 
   /**
@@ -244,13 +294,17 @@ export class AIRouter {
    * Considers: explicit model → capability matching → strategy → cost.
    */
   route(request: AIRequest, companyId?: string, context: AIRequestContext = {}): AIRouteDecision {
+    // Synchronous path: use the last state read by this process if it is fresh.
+    this.applyEmergencyState(peekGovernanceState());
+    this.assertNoGlobalStop();
+
     const available = this.getAvailableProviders(companyId, context);
 
     if (available.length === 0) {
       throw new AIProviderUnavailableError(
         'ollama',
-        this.isFreeOnlyMode()
-          ? 'No providers are eligible: FREE-ONLY mode is enabled and no local or verified free provider is currently available. Queued tasks will not fall back to paid endpoints.'
+        this.isFreeOnlyMode() || this.emergencyPaidCeiling
+          ? 'No providers are eligible: paid endpoints are disabled (FREE-ONLY mode or the emergency paid-services control) and no local or verified free provider is currently available. Queued tasks will not fall back to paid endpoints.'
           : 'No providers are available under the current company permissions, quota and billing policy.',
       );
     }
@@ -293,6 +347,10 @@ export class AIRouter {
     agentId?: string,
     context?: AIRequestContext,
   ): Promise<AIResponse> {
+    // Emergency controls before anything else: a stop must not be spent past.
+    // `route()` below refuses a global stop and records the refused attempt.
+    await this.refreshEmergencyState();
+
     // Auto-initialize any registered but uninitialized providers
     await this.ensureProvidersInitialized();
 
@@ -519,6 +577,8 @@ export class AIRouter {
     agentId?: string,
     context: AIRequestContext = {},
   ): Promise<AIEmbeddingResponse> {
+    await this.refreshEmergencyState();
+    this.assertNoGlobalStop();
     await this.ensureProvidersInitialized();
     const startTime = Date.now();
     const available = this.getAvailableProviders(companyId, context).filter((entry) =>
@@ -582,6 +642,8 @@ export class AIRouter {
     agentId?: string,
     context: AIRequestContext = {},
   ): AsyncGenerator<AIStreamChunk> {
+    // `route()` below refuses a global stop and records the refused attempt.
+    await this.refreshEmergencyState();
     await this.ensureProvidersInitialized();
     const startTime = Date.now();
     const candidates = this.getAvailableProviders(companyId, context).map((entry) => entry.provider.name as string);
@@ -1023,7 +1085,10 @@ export class AIRouter {
     // `this.isFreeOnlyMode()` honours the runtime override and the env, so it
     // is the single source of truth for both.
     const freeOnlyMode = this.isFreeOnlyMode();
-    const freeOnly = freeOnlyMode;
+    // The emergency paid-services control is a second, independent ceiling with
+    // the same effect: local and verified-free providers only. It is on while
+    // the emergency state is unreadable.
+    const paidCeiling = freeOnlyMode || this.emergencyPaidCeiling;
 
     return Array.from(this.providers.values()).filter((entry) => {
       const isLocal = entry.isLocal;
@@ -1034,15 +1099,16 @@ export class AIRouter {
       // providers whose AIProviderVerification row says verified_free.
       const freeEligible = entry.provider.freeOnly;
       const permittedByBilling = isLocal ||
-        (!freeOnlyMode && context.allowPaid === true && explicitlyAllowed) ||
-        (freeOnlyMode
+        (!paidCeiling && context.allowPaid === true && explicitlyAllowed) ||
+        (paidCeiling
           ? (context.allowVerifiedFree !== false && freeEligible)
           : (context.allowVerifiedFree === true && (freeEligible || explicitlyAllowed)));
-      // FREE-ONLY mode is a global operating gate: a provider that is neither
-      // local nor a verified free-only adapter is ineligible for EVERY request,
-      // even one whose context authorizes paid usage. Only a Super Admin
-      // disabling the mode can make such a provider eligible again.
-      const permittedInFreeOnlyMode = !freeOnly || isLocal || entry.provider.freeOnly;
+      // FREE-ONLY mode and the emergency paid ceiling are global operating
+      // gates: a provider that is neither local nor a verified free-only
+      // adapter is ineligible for EVERY request, even one whose context
+      // authorizes paid usage. Only an owner lifting the control (or a Super
+      // Admin disabling FREE-ONLY mode) can make such a provider eligible again.
+      const permittedInFreeOnlyMode = !paidCeiling || isLocal || entry.provider.freeOnly;
       const hasAllowedModel = !allowedModels || entry.provider.supportedModels.some((model) => allowedModels.has(model.id));
 
       return !entry.health.circuitOpen &&
@@ -1223,6 +1289,7 @@ function shouldAttemptFailover(err: unknown, request?: AIRequest): boolean {
 }
 
 function errorCodeOf(err: unknown): string {
+  if (err instanceof AIEmergencyStopError) return 'EMERGENCY_STOP';
   if (err instanceof AICircuitOpenError) return 'CIRCUIT_OPEN';
   if (err instanceof AIProviderUnavailableError) return 'PROVIDER_UNAVAILABLE';
   if (err instanceof AIModelNotFoundError) return 'MODEL_NOT_FOUND';

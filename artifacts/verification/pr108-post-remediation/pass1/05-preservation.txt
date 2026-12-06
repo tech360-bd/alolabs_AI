@@ -1,0 +1,48 @@
+# Preservation of the verified WP-1/WP-3 state, 2026-12-05T05:54:25Z
+## patches (sha256 must equal the recorded values)
+1e35f1ee436ae7c15cba0ba132d2b9c6445844549ee081559e511be449f4d3d1  artifacts/patches/wp-1-security-remediation.patch
+db560ea4d887a4f13e0e5beabc5d761a921856d5570813c91c9c5f62c35c4eaf  artifacts/patches/wp-3-cross-spawn-dependency-fix.patch
+e6a0d445eb946813373965c658bd39003a108367d551163910a9c6bc04b0f2c5  artifacts/patches/README.md
+expected:
+1e35f1ee436ae7c15cba0ba132d2b9c6445844549ee081559e511be449f4d3d1  wp-1
+db560ea4d887a4f13e0e5beabc5d761a921856d5570813c91c9c5f62c35c4eaf  wp-3
+e6a0d445eb946813373965c658bd39003a108367d551163910a9c6bc04b0f2c5  README
+## seven mutation targets and three regression suites vs pass1/02-mutation-targets-sha256.txt
+src/lib/governance/emergency-state.ts: OK
+src/lib/governance/emergency.ts: OK
+src/lib/job-queue.ts: OK
+src/lib/ai-router/router.ts: OK
+src/lib/api-gateway.ts: OK
+src/lib/platform/principal.ts: OK
+src/lib/self-healing/index.ts: OK
+__tests__/security/emergency-state-loader.test.ts: OK
+__tests__/security/emergency-enforcement.test.ts: OK
+__tests__/security/emergency-controls.test.ts: OK
+sha256sum -c exit=0
+## mutation targets vs f2ea8e3 blobs (authoritative per-file comparison)
+identical  src/lib/governance/emergency-state.ts
+DIFFERS    src/lib/governance/emergency.ts
+identical  src/lib/job-queue.ts
+identical  src/lib/ai-router/router.ts
+identical  src/lib/api-gateway.ts
+identical  src/lib/platform/principal.ts
+identical  src/lib/self-healing/index.ts
+## git status vs the baseline capture of the earlier verification
+>  M .github/workflows/security-scan.yml
+>  M scripts/check-lockfiles.mjs
+>  M scripts/validate-workflows.mjs
+> ?? __tests__/unit/scripts/check-lockfiles.test.ts
+> ?? __tests__/unit/scripts/ci-bun-audit.test.ts
+> ?? __tests__/unit/scripts/workflow-audit-exit-status.test.ts
+> ?? docs/reviews/pr108-wp1-mutation-verification.md
+> ?? docs/reviews/pr108-wp1-wp3-final-implementation-report.md
+> ?? docs/reviews/pr108-wp1-wp3-requirement-traceability.md
+> ?? scripts/.tmp-post-pass1.sh
+> ?? scripts/ci-bun-audit.sh
+(no difference)
+## tracked modifications now / baseline
+now=117 baseline=114
+## untracked entries now / baseline
+now=45 baseline=37
+## earlier artifact files still present (non-ignored)
+count=35

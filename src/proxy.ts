@@ -53,6 +53,54 @@ export function isPublicApiRoute(pathname: string, method: string): boolean {
   return matchesPublicApiRoute(PUBLIC_API_ROUTES, pathname, method);
 }
 
+// ─── Emergency controls: paths that stay reachable during a stop ─────────────
+// A global stop, read-only mode or an unreadable control state freezes every
+// state-changing `/api/**` request in the proxy (see the gate at the end of
+// `proxy`). The freeze must not be able to lock the owner out of the controls
+// themselves, so the emergency console and the authentication/session lifecycle
+// needed to reach it are exempt. Each entry is exact — no prefix matching — so
+// a neighbouring route can never inherit an exemption by accident.
+const EMERGENCY_EXEMPT_API_PATHS: ReadonlySet<string> = new Set([
+  // The control plane: engaging and lifting the controls.
+  '/api/emergency',
+  '/api/emergency/action',
+  // Establishing a session so the owner can reach the control plane.
+  '/api/auth/login',
+  '/api/auth/sso',
+  '/api/auth/mfa/verify',
+  '/api/auth/mfa/resend',
+  // Ending or revoking sessions, and rotating a credential, during an incident.
+  '/api/auth/logout',
+  '/api/auth/sessions',
+  '/api/auth/password-change',
+  // The security audit sink for refused cross-surface calls must keep recording.
+  '/api/access-denied',
+  // Manual maintenance trigger. `runJob` applies its own per-job policy: only
+  // the maintenance allowlist runs while a stop is engaged, everything else is
+  // refused and audited there.
+  '/api/cron',
+]);
+
+// The OAuth start/callback pair is one dynamic segment (`/api/auth/oauth/google`).
+// The static sibling `/api/auth/oauth/providers` manages provider configuration
+// and is deliberately NOT exempt — it is a state-changing admin route, and Next
+// resolves it before the dynamic segment, so it must be excluded by name rather
+// than by shape.
+const EMERGENCY_EXEMPT_API_PATTERNS: readonly RegExp[] = [
+  /^\/api\/auth\/oauth\/(?!providers$)[^/]+$/,
+];
+
+/**
+ * True when a path must not be frozen by the emergency controls.
+ *
+ * Only the method matters for the gate (reads are always allowed), so the
+ * predicate takes the path alone.
+ */
+export function isEmergencyExemptApiRoute(pathname: string): boolean {
+  if (EMERGENCY_EXEMPT_API_PATHS.has(pathname)) return true;
+  return EMERGENCY_EXEMPT_API_PATTERNS.some((pattern) => pattern.test(pathname));
+}
+
 // ─── CSRF Protection ─────────────────────────────────────────────────────────
 
 function generateCsrfToken(): string {
@@ -533,6 +581,56 @@ export async function proxy(request: NextRequest) {
   // Skip /api/* and /_next/* entirely. Only check page routes.
   if (isPageRoute && isBlockedBot(request)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+
+  // ── Emergency controls: freeze state-changing API requests ────────────────
+  // Every mutating `/api/**` request reaches this point, whatever authentication
+  // its route uses (`api-auth.require*`, `legacyTenant`, `voice.withCompany`,
+  // `v1Handler`, a machine token, a webhook signature, or none at all), so one
+  // gate covers all of them instead of five hundred route edits. Reads are
+  // always allowed: an incident response needs to see the system.
+  //
+  // Only the platform-wide controls are enforced here — global stop, read-only
+  // and an unreadable control state. The external-communication stop is
+  // route-aware (only an outbound path may be refused for it) and stays in the
+  // route and service gates that know what they are about to send.
+  //
+  // The gate runs after credential verification, audience separation and rate
+  // limiting, so an unauthenticated caller still gets 401 and a flood is still
+  // throttled. It fails closed: a gate that cannot answer refuses.
+  if (isApi && isMutatingMethod && !isEmergencyExemptApiRoute(pathname)) {
+    try {
+      // Imported on demand: a read-only request must not pay for the governance
+      // module graph (or for Prisma), and a failure to load it is a refusal.
+      const { evaluateHttpEmergency, emergencyHttpResponse } = await import('@/lib/governance/http');
+      const decision = await evaluateHttpEmergency(method, 'mutating');
+      if (!decision.allowed) {
+        const blocked = emergencyHttpResponse(decision);
+        blocked.headers.set('Cache-Control', 'private, no-store');
+        blocked.headers.set('X-Content-Type-Options', 'nosniff');
+        return blocked;
+      }
+    } catch (error) {
+      console.error('[proxy] emergency gate could not be evaluated; refusing the request', error);
+      return NextResponse.json(
+        {
+          error: {
+            code: 'emergency_stop',
+            message: 'Emergency controls could not be evaluated; state-changing requests are refused until they can be.',
+            details: { control: 'state_unavailable' },
+          },
+          success: false,
+        },
+        {
+          status: 503,
+          headers: {
+            'retry-after': '60',
+            'cache-control': 'private, no-store',
+            'x-content-type-options': 'nosniff',
+          },
+        },
+      );
+    }
   }
 
   return response;

@@ -16,6 +16,12 @@
  *   3. Least privilege: a top-level `permissions:` block.
  *   4. Every job has `timeout-minutes`, so a hung runner cannot burn the
  *      6-hour default at full price (10x on macOS).
+ *   5. A dependency audit must be able to fail its job. A shell pipeline
+ *      returns the status of its LAST command, so `bun audit ... | tee file`
+ *      reported tee's 0 and a critical advisory left the workflow green
+ *      (security-scan.yml, review F-08 / G-08). The same class of defect
+ *      includes a `||` fallback, another command after `;`, a background `&`,
+ *      and `continue-on-error` on the step or the job.
  *
  * Exit code 1 on any finding, so it can gate CI.
  */
@@ -87,6 +93,199 @@ function checkContexts(problems, key, value, where, { bareIsExpression = false }
   }
 }
 
+// ─── Rule 5: a dependency audit must be able to fail its job ─────────────────
+
+/** `bun audit`, `npm audit`, `yarn audit`, `pnpm audit` … */
+const AUDIT_WORD = /^(?:bun|npm|yarn|pnpm)$/;
+const AUDIT_SUBCOMMAND = 'audit';
+/** … or this repository's wrapper, which keeps the audit's exit status. */
+const AUDIT_WRAPPER = /(?:^|\/)ci-bun-audit\.sh$/;
+
+/** Words that may follow `;` without replacing the audit's exit status. */
+const SHELL_KEYWORDS = new Set(['then', 'do', 'fi', 'done', 'else', 'elif', 'esac', '}', ')']);
+
+/** Operators that end the statement a `!` belongs to. */
+const STATEMENT_END = new Set([';', '&', '|', '|&', '&&', '||', '{', '}']);
+
+/**
+ * Split one shell line into words and control operators. Quotes, backslash
+ * escapes and redirections (`2>&1`, `>&2`, `&>file`) stay inside their word, so
+ * the `&` of `2>&1` is not read as a background operator. This is a tokenizer,
+ * not a shell: it exists so the rules below look at the operator that follows
+ * the audit command instead of at characters inside its arguments.
+ */
+function tokenizeShellLine(line) {
+  const tokens = [];
+  let word = '';
+  let quote = null;
+  let paramBraces = 0;
+  const flush = () => {
+    if (word) tokens.push({ type: 'word', value: word });
+    word = '';
+  };
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      word += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      word += ch;
+      continue;
+    }
+    if (ch === '\\') {
+      word += ch + (line[i + 1] ?? '');
+      i++;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      flush();
+      continue;
+    }
+    if (ch === '#' && !word) break; // comment to the end of the line
+    if (ch === '{' && word.endsWith('$')) {
+      word += ch;
+      paramBraces++;
+      continue;
+    }
+    if (ch === '}' && paramBraces > 0) {
+      word += ch;
+      paramBraces--;
+      continue;
+    }
+    if (ch === '&' && (/(?:<|>)$/.test(word) || line[i + 1] === '>')) {
+      word += ch; // redirection: 2>&1, >&2, &>file
+      continue;
+    }
+    const two = line.slice(i, i + 2);
+    if (two === '&&' || two === '||' || two === '|&') {
+      flush();
+      tokens.push({ type: 'op', value: two });
+      i++;
+      continue;
+    }
+    if (';&|(){}'.includes(ch)) {
+      flush();
+      tokens.push({ type: 'op', value: ch });
+      continue;
+    }
+    word += ch;
+  }
+  flush();
+  return tokens;
+}
+
+/** Token indexes of the audit invocations on a line. */
+function auditCommandIndexes(tokens) {
+  const found = [];
+  for (let t = 0; t < tokens.length; t++) {
+    const tk = tokens[t];
+    if (tk.type !== 'word') continue;
+    const isWrapper = AUDIT_WRAPPER.test(tk.value);
+    const isAudit =
+      AUDIT_WORD.test(tk.value) &&
+      tokens[t + 1]?.type === 'word' &&
+      tokens[t + 1].value === AUDIT_SUBCOMMAND;
+    if (isWrapper || isAudit) found.push(t);
+  }
+  return found;
+}
+
+function invokesAudit(run) {
+  return String(run)
+    .split('\n')
+    .some((line) => auditCommandIndexes(tokenizeShellLine(line)).length > 0);
+}
+
+/**
+ * Ways an audit's exit status gets replaced, scanned one line at a time. This
+ * is a line scan, not a shell parser: it covers a pipe without pipefail, a `||`
+ * fallback, a command after `;`, a background `&`, and an `if`/`while`
+ * condition that does not fail the job, and leaves anything subtler to review.
+ * Every hit is a failure, because each one makes a green job possible with a
+ * failed audit.
+ */
+function auditRunProblems(run, where) {
+  const problems = [];
+  const lines = String(run).split('\n');
+  // `pipefail` only counts in the step that runs the audit.
+  const pipefail = lines.some((l) => !/^\s*#/.test(l) && /\bset\b.*\bpipefail\b/.test(l));
+
+  lines.forEach((rawLine, i) => {
+    const tokens = tokenizeShellLine(rawLine);
+    for (const t of auditCommandIndexes(tokens)) {
+      const at = `${where}.run:${i + 1}`;
+      const shown = rawLine.trim();
+      const report = (msg) => problems.push(`${at}: ${msg}: ${shown}`);
+
+      // A `!` between the start of the statement and the command.
+      let negated = false;
+      for (let k = t - 1; k >= 0; k--) {
+        const prev = tokens[k];
+        if (prev.type === 'op' && STATEMENT_END.has(prev.value)) break;
+        if (prev.type === 'word' && prev.value === '!') negated = true;
+      }
+
+      // The command's arguments are words; the first operator after them is
+      // what decides whose exit status the line reports.
+      let d = t + (AUDIT_WRAPPER.test(tokens[t].value) ? 1 : 2);
+      while (d < tokens.length && tokens[d].type === 'word') d++;
+      const firstOp = tokens[d]?.type === 'op' ? tokens[d].value : null;
+      const firstNext = tokens[d + 1]?.type === 'word' ? tokens[d + 1].value : null;
+      const isCondition = firstOp === ';' && (firstNext === 'then' || firstNext === 'do');
+
+      if (isCondition && !negated) {
+        report(
+          'the audit is a non-negated `if`/`while` condition, so a failed audit takes the else ' +
+            'branch and the line can report success; write `if ! <audit>; then exit 1; fi`',
+        );
+      } else if (negated && !isCondition) {
+        report(
+          '`!` inverts the audit exit status, so a failed audit becomes a successful line; only ' +
+            'use `!` in an `if`/`while` condition that exits non-zero',
+        );
+      }
+
+      let inBranch = false;
+      for (let k = d; k < tokens.length; k++) {
+        const op = tokens[k];
+        if (op.type === 'word') {
+          if (op.value === 'then' || op.value === 'do') inBranch = true;
+          continue;
+        }
+        const next = tokens[k + 1];
+        const nextWord = next?.type === 'word' ? next.value : null;
+        if (op.value === '||') {
+          report(
+            'the audit command has a `||` fallback; a failed audit must not be able to continue ' +
+              "with the fallback's exit status",
+          );
+        } else if (op.value === '&') {
+          report('the audit command is backgrounded with `&`, so its exit status is discarded');
+        } else if (op.value === '|' || op.value === '|&') {
+          if (!pipefail) {
+            report(
+              'the audit command is piped and this step does not enable `pipefail`, so the step ' +
+                'reports the last command status (0 for `tee`) instead of the audit status',
+            );
+          }
+        } else if (op.value === ';') {
+          if (nextWord === 'then' || nextWord === 'do') inBranch = true;
+          else if (nextWord && !SHELL_KEYWORDS.has(nextWord) && !inBranch) {
+            report(
+              'another command follows the audit on the same line, so its exit status replaces ' +
+                "the audit's",
+            );
+          }
+        }
+      }
+    }
+  });
+  return problems;
+}
+
 let findings = 0;
 const files = fs.readdirSync(workflowsDir).filter((f) => /\.ya?ml$/.test(f)).sort();
 
@@ -142,6 +341,13 @@ for (const file of files) {
     checkContexts(problems, 'jobs.*.container', job?.container?.image, `${at}.container.image`);
     for (const [k, v] of Object.entries(job?.outputs ?? {})) checkContexts(problems, 'jobs.*.outputs', v, `${at}.outputs.${k}`);
 
+    // Rule 5 at job level: continue-on-error on a job that audits dependencies
+    // makes the audit unable to fail the workflow.
+    const audits = (job?.steps ?? []).filter((s) => typeof s?.run === 'string' && invokesAudit(s.run));
+    if (audits.length && job?.['continue-on-error'] === true) {
+      problems.push(`${at}: continue-on-error: true lets a failed dependency audit leave the workflow green`);
+    }
+
     for (const [i, step] of (job?.steps ?? []).entries()) {
       const sat = `${at}.steps[${i}]${step?.name ? ` "${step.name}"` : ''}`;
       const previousIds = new Set(job.steps.slice(0, i).map(s => s.id).filter(Boolean));
@@ -159,6 +365,12 @@ for (const file of files) {
         }
       }
       if (!step?.uses && !step?.run) problems.push(`${sat}: step has neither \`run\` nor \`uses\``);
+      if (typeof step?.run === 'string') {
+        problems.push(...auditRunProblems(step.run, sat));
+        if (invokesAudit(step.run) && step?.['continue-on-error'] === true) {
+          problems.push(`${sat}: continue-on-error: true lets a failed dependency audit leave the job green`);
+        }
+      }
       checkContexts(problems, 'jobs.*.steps.if', step?.if, `${sat}.if`, { bareIsExpression: true });
       for (const [k, v] of Object.entries(step?.env ?? {})) checkContexts(problems, 'jobs.*.steps.env', v, `${sat}.env.${k}`);
       for (const [k, v] of Object.entries(step?.with ?? {})) checkContexts(problems, 'jobs.*.steps.with', v, `${sat}.with.${k}`);

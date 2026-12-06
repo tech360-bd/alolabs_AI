@@ -1,7 +1,8 @@
 import { mayOperateQueues } from '@/lib/access/queue';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { processQueue } from '@/lib/job-queue';
+import { assertDispatchAllowed, processQueue, QueueStoppedError } from '@/lib/job-queue';
+import { emergencyMutationResponse } from '@/lib/governance/http';
 
 /**
  * POST /api/queues/[id]/process — trigger manual processing of a queue.
@@ -22,6 +23,10 @@ export async function POST(
   if (!session) return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
   if (!mayOperateQueues(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
+  // Emergency controls: a manual run is dispatch like any other.
+  const emergencyBlock = await emergencyMutationResponse(request.method);
+  if (emergencyBlock) return emergencyBlock;
+
   try {
     const { id } = await params;
 
@@ -32,6 +37,18 @@ export async function POST(
 
     if (!queue.isActive) {
       return NextResponse.json({ error: 'Queue is not active' }, { status: 400 });
+    }
+
+    try {
+      await assertDispatchAllowed('');
+    } catch (error) {
+      if (error instanceof QueueStoppedError) {
+        return NextResponse.json(
+          { error: { code: 'QUEUE_STOPPED', message: error.message } },
+          { status: 503, headers: { 'retry-after': '60' } },
+        );
+      }
+      throw error;
     }
 
     // Execute jobs with the SAME dispatcher the background worker uses.

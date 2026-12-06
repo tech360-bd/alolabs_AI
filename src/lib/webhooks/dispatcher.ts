@@ -6,6 +6,7 @@
 import { sleep as delay } from '@/lib/sleep';
 import { createHmac, randomUUID } from 'node:crypto';
 import { db } from '@/lib/db';
+import { evaluateHttpEmergency } from '@/lib/governance/http';
 import { checkSsrf, checkRedirectSsrf, fetchWithPinnedDns } from '@/lib/security/ssrf';
 import { sanitizePublic } from '@/lib/api/public-response';
 
@@ -48,6 +49,15 @@ export async function dispatchToWebhook(
   }
   if (config.companyId !== event.companyId) {
     return { delivered: false, eventId, attempts: 0, lastError: 'tenant mismatch' };
+  }
+  // Emergency controls: a tenant webhook is outbound communication. While
+  // communication is stopped — or a global stop, read-only mode or an
+  // unreadable emergency state applies — nothing is dialled, and the refusal
+  // is recorded as a failed delivery so it is observable rather than silent.
+  const emergency = await evaluateHttpEmergency('POST', 'outbound');
+  if (!emergency.allowed) {
+    await logDelivery(webhookId, event, eventId, config.url, 'failed', 0, emergency.reason);
+    return { delivered: false, eventId, attempts: 0, lastError: emergency.reason };
   }
   let subscribedEvents: string[] = [];
   try {

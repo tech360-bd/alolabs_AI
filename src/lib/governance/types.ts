@@ -201,6 +201,17 @@ export interface GovernanceRequest {
   declaredRisk?: RiskLevel;
   requiresApproval?: boolean;
   providerKind?: ProviderKind;
+  /**
+   * Credential the caller presented. `api_key` is refused while the
+   * `emergency_block_apikeys` control is engaged; sessions and internal
+   * callers are unaffected.
+   */
+  credentialKind?: 'session' | 'api_key' | 'internal';
+  /**
+   * True when the action consumes GPU capacity. Refused while the
+   * `emergency_stop_gpu` control is engaged.
+   */
+  gpu?: boolean;
   evidence?: ActionEvidence;
   /** Extra, non-authoritative context for the audit record. */
   metadata?: Record<string, unknown>;
@@ -304,6 +315,9 @@ export interface GovernanceDecision {
   degraded: boolean;
   explanation: string;
   catalogVersion: string;
-  state: Pick<GovernanceState, 'globalStop' | 'readOnly' | 'paidDisabled' | 'externalCommsStopped' | 'queuesStopped' | 'source'>;
+  state: Pick<
+    GovernanceState,
+    'globalStop' | 'readOnly' | 'paidDisabled' | 'externalCommsStopped' | 'queuesStopped' | 'apiKeysBlocked' | 'gpuJobsStopped' | 'source'
+  >;
   evaluatedAt: number;
 }

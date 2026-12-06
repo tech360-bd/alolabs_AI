@@ -4,6 +4,7 @@ import { resolveClientIp, UNKNOWN_CLIENT_IP } from '@/lib/request-ip';
 import { db } from '@/lib/db';
 import { agentCompanyScope } from '@/lib/agent-access';
 import { executeCompanyAIChat } from '@/lib/multi-tenant-ai/service';
+import { apiKeyBlockReason } from '@/lib/v1-auth';
 import type { ModelRoutingProfile } from '@/lib/multi-tenant-ai/policy';
 
 // ── In-memory rate limit counters ──────────────────────────────────────
@@ -412,6 +413,15 @@ async function handleValidate(
     return NextResponse.json({ valid: false, errors: ['API key is required'] });
   }
 
+  // 0. Emergency API-key block: no company key may be validated while it is on.
+  const blocked = await apiKeyBlockReason();
+  if (blocked) {
+    return NextResponse.json(
+      { valid: false, errors: [blocked], code: 'EMERGENCY_API_KEY_BLOCKED' },
+      { status: 503 },
+    );
+  }
+
   // 1. Hash and lookup the key
   const keyHash = hashKey(apiKey);
   const keyRecord = await db.companyApiKey.findUnique({ where: { keyHash } });
@@ -419,7 +429,6 @@ async function handleValidate(
     errors.push('Invalid API key');
     return NextResponse.json({ valid: false, errors });
   }
-
   // 1b. Enforce caller tenant ownership of this key
   if (session.role !== 'super_admin') {
     const membership = await db.companyUser.findFirst({
@@ -505,6 +514,12 @@ async function handleExecute(
   // 1. Validate API key
   if (!apiKey || typeof apiKey !== 'string') {
     return NextResponse.json({ error: 'API key is required' }, { status: 401 });
+  }
+
+  // Emergency API-key block: no company key may drive the gateway while it is on.
+  const blocked = await apiKeyBlockReason();
+  if (blocked) {
+    return NextResponse.json({ error: blocked, code: 'EMERGENCY_API_KEY_BLOCKED' }, { status: 503 });
   }
 
   const keyHash = hashKey(apiKey);

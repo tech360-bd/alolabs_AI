@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { mayOperateQueues } from '@/lib/access/queue';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { emergencyMutationResponse } from '@/lib/governance/http';
 
 // GET /api/queues — list queues with item counts
 export async function GET(request: NextRequest) {
@@ -64,6 +65,9 @@ export async function POST(request: NextRequest) {
   const session = await verifySessionToken(token);
   if (!session) return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
   if (!mayOperateQueues(session.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  // Emergency controls: a global stop or read-only mode refuses the write.
+  const emergencyBlock = await emergencyMutationResponse(request.method);
+  if (emergencyBlock) return emergencyBlock;
   try {
     const parsed = z.object({
       name: z.string().trim().min(1).max(120), description: z.string().max(1024).optional(),

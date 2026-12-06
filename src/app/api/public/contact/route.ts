@@ -2,6 +2,7 @@ import { readMailAccount } from '@/lib/email/account-credentials';
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveClientIp } from '@/lib/request-ip';
 import { db } from '@/lib/db';
+import { evaluateHttpEmergency } from '@/lib/governance/http';
 import { SMTPEmailService } from '@/lib/email/smtp';
 import type { SMTPConfig, EmailMessage } from '@/lib/email/types';
 
@@ -107,6 +108,12 @@ function validate(body: Record<string, unknown>): { ok: true; enquiry: Enquiry }
 
 async function notifyHouse(enquiry: Enquiry): Promise<boolean> {
   try {
+    // Emergency controls: the notification is an outbound email, so it is
+    // suppressed while communication is stopped (and during a global stop,
+    // read-only mode or an unreadable state). The lead itself is still
+    // recorded — that is an internal write, not communication.
+    if (!(await evaluateHttpEmergency('POST', 'outbound')).allowed) return false;
+
     const settings = await db.settings.findMany({ where: { key: { startsWith: 'email:account:' } } });
     for (const setting of settings) {
       let account: {
@@ -175,6 +182,17 @@ function escapeHtml(value: string): string {
 // ─── Handler ─────────────────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest) {
+  // Emergency controls: recording an enquiry writes tenant data, so a global
+  // stop, read-only mode or an unreadable emergency state refuses the request
+  // outright. The response is deliberately generic — an anonymous caller is
+  // told the form is unavailable, not which control is engaged.
+  if (!(await evaluateHttpEmergency(request.method, 'mutating')).allowed) {
+    return NextResponse.json(
+      { ok: false, message: `The form is temporarily unavailable. Please email ${HOUSE_EMAIL}.` },
+      { status: 503, headers: { 'retry-after': '60' } },
+    );
+  }
+
   // Previously took the LEFTMOST x-forwarded-for entry with no TRUST_PROXY
   // gate — the one value the caller writes. Delegated to the canonical resolver.
   const ip = resolveClientIp(request);

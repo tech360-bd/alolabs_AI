@@ -30,6 +30,7 @@ import { agentCompanyScope } from '@/lib/agent-access';
 import { getEventBus } from '@/lib/event-bus';
 import { getOrchestrator } from '@/lib/orchestrator';
 import { getExecutionEngine } from '@/lib/agent-runtime';
+import { getResourceAdmission, ResourceAdmissionError } from '@/lib/agent-runtime/resource-admission';
 import { getMemoryStore } from '@/lib/memory';
 import { enqueue } from '@/lib/job-queue';
 import { planObjective, type PlanResult, type PlanStep } from './planner';
@@ -60,7 +61,8 @@ export type RunEventType =
   | 'task.completed' | 'task.failed' | 'task.skipped' | 'agent.selected' | 'model.selected'
   | 'tool.started' | 'tool.completed' | 'qc.passed' | 'qc.failed' | 'repair.started'
   | 'approval.requested' | 'approval.approved' | 'approval.rejected' | 'approval.expired'
-  | 'artifact.created' | 'run.completed' | 'run.failed' | 'run.cancelled' | 'run.resumed' | 'run.paused';
+  | 'artifact.created' | 'run.completed' | 'run.failed' | 'run.cancelled' | 'run.resumed' | 'run.paused'
+  | 'run.capacity_deferred' | 'task.capacity_deferred';
 
 export interface RunEventRecord {
   id: string;
@@ -484,6 +486,8 @@ interface StepExecutionOutcome {
 interface RunCheckpoint {
   version: 1;
   steps: Record<string, Omit<StepExecutionOutcome, 'step'> & { stepId: string }>;
+  /** Task rows created immediately before a resource refusal; reused on retry. */
+  pendingTasks?: Record<string, string>;
   updatedAt: string;
 }
 
@@ -493,14 +497,26 @@ function parseCheckpoint(raw: string | null | undefined): RunCheckpoint {
   try {
     const parsed = JSON.parse(raw || '{}') as Partial<RunCheckpoint>;
     if (parsed && parsed.version === 1 && parsed.steps && typeof parsed.steps === 'object') {
-      return { version: 1, steps: parsed.steps, updatedAt: parsed.updatedAt ?? new Date().toISOString() };
+      const pendingTasks = parsed.pendingTasks && typeof parsed.pendingTasks === 'object'
+        ? Object.fromEntries(Object.entries(parsed.pendingTasks).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+        : undefined;
+      return { version: 1, steps: parsed.steps, ...(pendingTasks ? { pendingTasks } : {}), updatedAt: parsed.updatedAt ?? new Date().toISOString() };
     }
   } catch { /* fall through */ }
   return { version: 1, steps: {}, updatedAt: new Date().toISOString() };
 }
 
-async function saveCheckpoint(runId: string, outcomes: StepExecutionOutcome[]): Promise<void> {
-  const checkpoint: RunCheckpoint = { version: 1, steps: {}, updatedAt: new Date().toISOString() };
+async function saveCheckpoint(
+  runId: string,
+  outcomes: StepExecutionOutcome[],
+  pendingTasks?: Record<string, string>,
+): Promise<void> {
+  const checkpoint: RunCheckpoint = {
+    version: 1,
+    steps: {},
+    ...(pendingTasks && Object.keys(pendingTasks).length > 0 ? { pendingTasks } : {}),
+    updatedAt: new Date().toISOString(),
+  };
   for (const o of outcomes) {
     const { step, ...rest } = o;
     checkpoint.steps[step.id] = {
@@ -689,6 +705,37 @@ export async function expireStaleApprovals(now: Date = new Date()): Promise<numb
   return expired;
 }
 
+const RESOURCE_CAPACITY_RETRY_DELAY_MS = 30_000;
+
+/**
+ * Keep a capacity-blocked run durable and retryable without treating a temporary
+ * resource refusal as task failure or exhausting the queue's finite retries.
+ */
+async function deferRunForCapacity(runId: string, companyId: string, reason: string): Promise<void> {
+  const nextSlot = Math.floor(Date.now() / RESOURCE_CAPACITY_RETRY_DELAY_MS) + 1;
+  await enqueue(
+    RUN_QUEUE,
+    RUN_JOB_TYPE,
+    { runId, companyId },
+    {
+      priority: 10,
+      maxRetries: 2,
+      delayMs: RESOURCE_CAPACITY_RETRY_DELAY_MS,
+      idempotencyKey: `run:${runId}:capacity:${nextSlot}`,
+    },
+  );
+  await db.agentOSRun.update({
+    where: { id: runId },
+    data: { status: 'queued', error: reason.slice(0, 4000), completedAt: null },
+  });
+  await recordRunEvent({
+    runId,
+    type: 'run.capacity_deferred',
+    source: 'resource-admission',
+    data: { retryDelayMs: RESOURCE_CAPACITY_RETRY_DELAY_MS, reason: reason.slice(0, 500) },
+  }).catch(() => {});
+}
+
 /**
  * Execute a run end-to-end. Called by the queue worker (durable) or inline.
  * Never throws for task-level failures — they are recorded on the run.
@@ -713,6 +760,16 @@ export async function executeRun(runId: string, options?: { plan?: PlanResult })
   const companyId = run.companyId;
   const userId = run.userId ?? 'anonymous';
   const outcomes: StepExecutionOutcome[] = [];
+  let capacityPendingTaskId: string | null = null;
+  let capacityPendingStepId: string | null = null;
+
+  // A run that cannot fit the current measured host budget stays queued and is
+  // rescheduled durably before planning or any model/provider call occurs.
+  const admission = getResourceAdmission();
+  if (!admission.admitted) {
+    await deferRunForCapacity(runId, companyId, admission.reason);
+    return;
+  }
 
   // ── Resume bookkeeping ──
   // attempts counts worker (re)starts; a checkpoint lets us skip finished steps.
@@ -881,7 +938,7 @@ export async function executeRun(runId: string, options?: { plan?: PlanResult })
         const skipped: StepExecutionOutcome = { step, status: 'skipped', tokens: 0, repairAttempts: 0, error: 'Skipped: dependencies did not complete' };
         outcomes.push(skipped);
         stepResults.set(step.id, skipped);
-        await saveCheckpoint(runId, outcomes);
+        await saveCheckpoint(runId, outcomes, checkpoint.pendingTasks);
         await recordRunEvent({ runId, type: 'task.skipped', source: 'orchestrator', data: { stepId: step.id, title: step.title } });
         continue;
       }
@@ -925,7 +982,7 @@ export async function executeRun(runId: string, options?: { plan?: PlanResult })
         };
         outcomes.push(failed);
         stepResults.set(step.id, failed);
-        await saveCheckpoint(runId, outcomes);
+        await saveCheckpoint(runId, outcomes, checkpoint.pendingTasks);
         await recordRunEvent({ runId, type: 'task.failed', source: 'orchestrator', data: { stepId: step.id, title: step.title, error: 'Agent routing failed' } });
         continue;
       }
@@ -937,7 +994,7 @@ export async function executeRun(runId: string, options?: { plan?: PlanResult })
         };
         outcomes.push(failed);
         stepResults.set(step.id, failed);
-        await saveCheckpoint(runId, outcomes);
+        await saveCheckpoint(runId, outcomes, checkpoint.pendingTasks);
         await recordRunEvent({ runId, type: 'task.failed', source: 'orchestrator', data: { stepId: step.id, title: step.title, error: 'No available agent' } });
         continue;
       }
@@ -958,34 +1015,60 @@ export async function executeRun(runId: string, options?: { plan?: PlanResult })
         previousOutputs ? `CONTEXT FROM PREVIOUS STEPS:\n${previousOutputs}` : '',
       ].filter(Boolean).join('\n\n');
 
-      const task = await db.task.create({
-        data: {
-          id: randomUUID(),
-          companyId,
-          title: step.title.slice(0, 200),
-          description: step.description.slice(0, 2000),
-          status: 'pending',
-          priority: run.priority ?? 'medium',
-          agentId: selectedAgent.dbId,
-          runId,
-          ...(run.workflowId ? { workflowId: run.workflowId } : {}),
-          ...(run.userId ? { userId: run.userId } : {}),
-        },
+      const pendingTaskId = checkpoint.pendingTasks?.[step.id];
+      let task = pendingTaskId ? await db.task.findUnique({ where: { id: pendingTaskId } }) : null;
+      if (!task || task.runId !== runId || task.companyId !== companyId) {
+        task = await db.task.create({
+          data: {
+            id: randomUUID(),
+            companyId,
+            title: step.title.slice(0, 200),
+            description: step.description.slice(0, 2000),
+            status: 'pending',
+            priority: run.priority ?? 'medium',
+            agentId: selectedAgent.dbId,
+            runId,
+            ...(run.workflowId ? { workflowId: run.workflowId } : {}),
+            ...(run.userId ? { userId: run.userId } : {}),
+          },
+        });
+      } else {
+        task = await db.task.update({
+          where: { id: task.id },
+          data: {
+            title: step.title.slice(0, 200),
+            description: step.description.slice(0, 2000),
+            status: 'pending',
+            priority: run.priority ?? 'medium',
+            agentId: selectedAgent.dbId,
+          },
+        });
+      }
+      const taskStepData = {
+        stepNumber: outcomes.length + 1,
+        agentId: selectedAgent.dbId,
+        action: step.title.slice(0, 200),
+        input: JSON.stringify({ objective: run.objective, step: stepInput.slice(0, 4000) }),
+        status: 'pending',
+      };
+      const existingTaskStep = await db.taskStep.findFirst({ where: { taskId: task.id } });
+      if (existingTaskStep) {
+        await db.taskStep.update({ where: { id: existingTaskStep.id }, data: { ...taskStepData, startedAt: null } });
+      } else {
+        await db.taskStep.create({ data: { id: randomUUID(), taskId: task.id, ...taskStepData } });
+      }
+      await recordRunEvent({
+        runId,
+        type: 'task.queued',
+        source: 'orchestrator',
+        taskId: task.id,
+        agentId: selectedAgent.agentId,
+        data: { stepId: step.id, title: step.title, resumedAfterCapacityDeferral: Boolean(pendingTaskId) },
       });
-      await db.taskStep.create({
-        data: {
-          id: randomUUID(),
-          taskId: task.id,
-          stepNumber: outcomes.length + 1,
-          agentId: selectedAgent.dbId,
-          action: step.title.slice(0, 200),
-          input: JSON.stringify({ objective: run.objective, step: stepInput.slice(0, 4000) }),
-          status: 'pending',
-        },
-      });
-      await recordRunEvent({ runId, type: 'task.queued', source: 'orchestrator', taskId: task.id, agentId: selectedAgent.agentId, data: { stepId: step.id, title: step.title } });
 
       // ── 5. EXECUTE → 6. QC → REPAIR ──
+      capacityPendingTaskId = task.id;
+      capacityPendingStepId = step.id;
       const outcome = await executeStepWithQC({
         runId,
         taskDbId: task.id,
@@ -996,9 +1079,12 @@ export async function executeRun(runId: string, options?: { plan?: PlanResult })
         companyId,
         userId,
       });
+      capacityPendingTaskId = null;
+      capacityPendingStepId = null;
       outcomes.push(outcome);
       stepResults.set(step.id, outcome);
-      await saveCheckpoint(runId, outcomes);
+      if (checkpoint.pendingTasks) delete checkpoint.pendingTasks[step.id];
+      await saveCheckpoint(runId, outcomes, checkpoint.pendingTasks);
 
       // Escalation: human review requested → pause the pipeline. The run is
       // resumed by resolveRunApproval() once a reviewer decides.
@@ -1026,6 +1112,32 @@ export async function executeRun(runId: string, options?: { plan?: PlanResult })
       firstFailure?.error,
     );
   } catch (error) {
+    if (error instanceof ResourceAdmissionError) {
+      if (capacityPendingTaskId) {
+        await db.task.update({
+          where: { id: capacityPendingTaskId },
+          data: { status: 'pending', startedAt: null },
+        }).catch(() => {});
+        await db.taskStep.updateMany({
+          where: { taskId: capacityPendingTaskId },
+          data: { status: 'pending', startedAt: null },
+        }).catch(() => {});
+        if (capacityPendingStepId) {
+          checkpoint.pendingTasks ??= {};
+          checkpoint.pendingTasks[capacityPendingStepId] = capacityPendingTaskId;
+          await saveCheckpoint(runId, outcomes, checkpoint.pendingTasks);
+        }
+        await recordRunEvent({
+          runId,
+          type: 'task.capacity_deferred',
+          source: 'resource-admission',
+          taskId: capacityPendingTaskId,
+          data: { stepId: capacityPendingStepId, reason: error.message },
+        }).catch(() => {});
+      }
+      await deferRunForCapacity(runId, companyId, error.message);
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     await finish('failed', 'Run failed during orchestration.', message);
   }
@@ -1089,6 +1201,7 @@ async function executeStepWithQC(params: {
 
       return { ok: true, output: content, model, tokens };
     } catch (error) {
+      if (error instanceof ResourceAdmissionError) throw error;
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   };

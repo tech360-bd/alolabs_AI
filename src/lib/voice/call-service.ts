@@ -12,6 +12,7 @@
  */
 
 import { db } from '@/lib/db'
+import { assertHttpEmergency } from '@/lib/governance/http'
 import {
   computeDurationSeconds,
   dispositionForState,
@@ -68,6 +69,13 @@ async function logEvent(
 
 /** Create a call session and hand it to the telephony adapter. */
 export async function startCall(input: StartCallInput): Promise<StartedCall> {
+  // Emergency controls: placing a call is outbound communication, and every
+  // path that can place one — manual dial, the v1 dial and inbound surfaces,
+  // inbound routing, callbacks and campaign dials — reaches this chokepoint.
+  // The check happens before the session row is created, so a stop leaves
+  // nothing behind to reconcile. Throws `EmergencyStopError` (503).
+  await assertHttpEmergency('POST', 'outbound')
+
   const adapter = resolveTelephonyAdapter(input.provider)
   const simulated = adapter.info.simulated
 

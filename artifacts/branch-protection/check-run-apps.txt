@@ -1,0 +1,12 @@
+# Read-only gh api output, 2026-12-05T05:58:44Z. No remote setting was modified.
+# See docs/reviews/pr108-branch-protection-assessment.md
+
+## gh api repos/tech360-bd/alolabs_AI/commits/f2ea8e31b068222e8ed0cdb64862dfb584991272/check-runs --jq '[.name, .app.slug, .app.id, .conclusion]'
+Analyze (javascript-typescript)	github-actions	15368	success
+CodeQL	github-advanced-security	57789	success
+Dependency Audit	github-actions	15368	failure
+Dependency Review	github-actions	15368	success
+Login and MFA (isolated Chromium)	github-actions	15368	success
+Secret Scan	github-actions	15368	success
+TypeScript, tests, lint, and build	github-actions	15368	success
+exit=0
