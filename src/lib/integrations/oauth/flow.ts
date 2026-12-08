@@ -204,6 +204,7 @@ export function isOAuthProviderId(value: string): value is OAuthProviderId {
 }
 
 export function sha256(value: string): string {
+  // lgtm[js/insufficient-password-hash] OAuth state and nonces are 256-bit CSPRNG tokens, not human passwords; a fast digest is appropriate for lookup keys.
   return createHash('sha256').update(value).digest('hex')
 }
 

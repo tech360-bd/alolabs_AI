@@ -51,7 +51,9 @@ describe('company integration OAuth flow', () => {
     const material = createOAuthMaterial()
     expect(material.state).toMatch(/^[A-Za-z0-9_-]{40,50}$/)
     expect(material.codeVerifier).not.toBe(material.state)
+    // lgtm[js/insufficient-password-hash] The PKCE verifier and nonce are high-entropy CSPRNG tokens, not passwords; PKCE requires SHA-256.
     expect(material.codeChallenge).toBe(createHash('sha256').update(material.codeVerifier).digest('base64url'))
+    // lgtm[js/insufficient-password-hash] This assertion verifies the expected digest of a high-entropy OAuth nonce, not a password hash.
     expect(material.browserNonceHash).toBe(createHash('sha256').update(material.browserNonce).digest('hex'))
     expect(material.expiresAt).toBeGreaterThan(Date.now())
   })
