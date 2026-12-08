@@ -11,7 +11,7 @@
 ---
 
 > **AgentOS status:** Current schema: **299 Prisma models** (SQLite + MySQL parity,
-> `schema.prisma` / `schema.mysql.prisma` / `schema.mysql.push.prisma`) and **591 API routes**.
+> `schema.prisma` / `schema.mysql.prisma` / `schema.mysql.push.prisma`) and **598 API routes**.
 > MySQL/MariaDB is mandatory in production (`NODE_ENV=production`); local development and
 > CI tests run with SQLite or a MySQL service container. A successful *live AI* run
 > requires a configured provider and remains **NOT VERIFIED** without provider credentials.
@@ -24,7 +24,7 @@
 
 ## Features
 
-- **591 REST API Routes** — Comprehensive backend covering agents, CRM, workflows, RAG, billing, social media, and more
+- **598 REST API Routes** — Comprehensive backend covering agents, CRM, workflows, RAG, billing, social media, and more
 - **299 Prisma Data Models** — Full relational schema with users, roles, agents, workflows, tickets, deals, documents
 - **51 Admin & dashboard pages** — App Router pages under `src/app`, including the Super Admin and customer portals. *(Counted from `page.tsx` files; the previous "82 Admin Panels" figure did not correspond to anything in the tree.)*
 - **Commanding Center (Free AI Agent)** — Super Admin & Admin's own tool-calling agent on 100% free models (Groq, OpenRouter `:free`, Gemini, Cerebras, Ollama) with weather/Wikipedia/web-search/image/CRM/knowledge tools. See [docs/COMMAND-AGENT-FREE-AI.md](docs/COMMAND-AGENT-FREE-AI.md)
@@ -84,7 +84,7 @@ alolabs-agentos/
 ├── src/
 │   ├── app/
 │   │   ├── layout.tsx / page.tsx / globals.css
-│   │   └── api/                    # 591 API routes
+│   │   └── api/                    # 598 API routes
 │   │       ├── health/             # Health check endpoints
 │   │       ├── auth/               # Login, logout, MFA, SSO, OAuth, sessions
 │   │       ├── agents/             # Agent CRUD, registry, runtime, memory
@@ -536,7 +536,7 @@ The realtime service runs on port **3005** (configurable via `REALTIME_PORT`). R
 ## Architecture
 
 ALO Labs AgentOS is a full-stack enterprise AI Agent Operating System built on the **Next.js 16 App Router**:
-- **591 API Routes** — RESTful API layer: auth, agents, CRM, workflows, RAG, billing, social media, email, SMS, WhatsApp, observability
+- **598 API Routes** — RESTful API layer: auth, agents, CRM, workflows, RAG, billing, social media, email, SMS, WhatsApp, observability
 - **299 Prisma Models** — Multi-tenant data model (MySQL/MariaDB in production, SQLite in local dev/test) with RBAC and audit logging
 - **82 Dashboard Panels** — Admin interface built with shadcn/ui, Tailwind CSS 4, and React 19
 - **MySQL / MariaDB + SQLite** — Production runs MySQL/MariaDB; local development and CI tests support SQLite
