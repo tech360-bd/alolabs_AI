@@ -1,12 +1,12 @@
 import { NextRequest } from 'next/server'
 import { getOAuthProviderCatalog, oauthRedirectUri, resolveOAuthBaseUrl } from '@/lib/integrations/oauth/flow'
-import { oauthActor, oauthJson } from '@/lib/integrations/oauth/http'
+import { requireCompanyIntegrationActor, integrationJson } from '@/lib/integrations/oauth/http'
 import { listOAuthConnections } from '@/lib/integrations/oauth/connections'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
-  const auth = await oauthActor(request)
+  const auth = await requireCompanyIntegrationActor(request)
   if (auth.error) return auth.error
 
   try {
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
       Promise.resolve(getOAuthProviderCatalog(callbackUri)),
       listOAuthConnections(auth.actor.companyId),
     ])
-    return oauthJson({
+    return integrationJson({
       providers: catalog.map((provider) => ({
         ...provider,
         connection: connections.find((connection) => connection.provider === provider.id) ?? null,
@@ -30,6 +30,6 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch {
-    return oauthJson({ error: 'Could not load company integration settings' }, 500)
+    return integrationJson({ error: 'Could not load company integration settings' }, 500)
   }
 }

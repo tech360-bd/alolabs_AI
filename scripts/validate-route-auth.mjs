@@ -126,11 +126,11 @@ const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'
  * 401/403 before the route performs any database work; the studio routes are
  * intentionally not added to PUBLIC_API_ROUTES.
  *
- * `oauthActor` (from @/lib/integrations/oauth/http) requires an authenticated
+ * `requireCompanyIntegrationActor` (from @/lib/integrations/oauth/http) requires an authenticated
  * user and company context; connector mutations additionally enforce owner/admin.
  */
 const AUTH_HELPER_RE =
-  /@\/lib\/portal\/auth|@\/lib\/internal\/auth|@\/lib\/api\/legacy-session|@\/lib\/platform\/http|@\/lib\/integrations\/oauth\/http|oauthActor|clientRoute|internalRoute|legacyTenant|platformRoute|platformHandler|@\/lib\/api\/machine-auth|@\/lib\/api-auth|@\/lib\/route-auth|@\/lib\/auth|@\/lib\/v1\b|@\/lib\/v1'|@\/lib\/voice\/api-helpers|v1Handler|secureRoute|requireAuth|requireRole|requireStudioAccess|requireStudioActor|withAuth|withCompany|authenticate|verifySession|verifySessionToken|verifyToken|getSession|getLockoutStatus/;
+  /@\/lib\/portal\/auth|@\/lib\/internal\/auth|@\/lib\/api\/legacy-session|@\/lib\/platform\/http|@\/lib\/integrations\/oauth\/http|requireCompanyIntegrationActor|clientRoute|internalRoute|legacyTenant|platformRoute|platformHandler|@\/lib\/api\/machine-auth|@\/lib\/api-auth|@\/lib\/route-auth|@\/lib\/auth|@\/lib\/v1\b|@\/lib\/v1'|@\/lib\/voice\/api-helpers|v1Handler|secureRoute|requireAuth|requireRole|requireStudioAccess|requireStudioActor|withAuth|withCompany|authenticate|verifySession|verifySessionToken|verifyToken|getSession|getLockoutStatus/;
 
 const apiDir = join(root, 'src/app/api');
 if (!existsSync(apiDir)) {

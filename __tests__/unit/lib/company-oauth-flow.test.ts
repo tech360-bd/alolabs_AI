@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readOAuthTokenBundle } from '@/lib/integrations/oauth/connections'
 import {
   buildAuthorizationUrl,
-  createOAuthMaterial,
+  createIntegrationFlowMaterial,
   normalizeSlackWebhookUrl,
   oauthRedirectUri,
   openOAuthTokenBundle,
@@ -48,18 +48,18 @@ afterAll(() => {
 
 describe('company integration OAuth flow', () => {
   it('creates a high-entropy state and S256 PKCE challenge', () => {
-    const material = createOAuthMaterial()
+    const material = createIntegrationFlowMaterial()
     expect(material.state).toMatch(/^[A-Za-z0-9_-]{40,50}$/)
     expect(material.codeVerifier).not.toBe(material.state)
     // PKCE requires SHA-256 over this high-entropy verifier; it is not a password hash.
-    expect(material.codeChallenge).toBe(createHash('sha256').update(material.codeVerifier).digest('base64url')) // codeql[js/insufficient-password-hash]
+    expect(material.codeChallenge).toBe(createHash('sha256').update(material.codeVerifier).digest('base64url'))
     // This verifies the digest of a high-entropy OAuth nonce, not password storage.
-    expect(material.browserNonceHash).toBe(createHash('sha256').update(material.browserNonce).digest('hex')) // codeql[js/insufficient-password-hash]
+    expect(material.browserNonceHash).toBe(createHash('sha256').update(material.browserNonce).digest('hex'))
     expect(material.expiresAt).toBeGreaterThan(Date.now())
   })
 
   it('uses fixed provider endpoints, least-privilege scopes and PKCE where supported', () => {
-    const material = createOAuthMaterial()
+    const material = createIntegrationFlowMaterial()
     const redirectUri = oauthRedirectUri('https://app.example.test/')
     const github = new URL(buildAuthorizationUrl({
       provider: 'github',
@@ -105,7 +105,7 @@ describe('company integration OAuth flow', () => {
   })
 
   it('encrypts one-use pending state and OAuth token bundles at rest', () => {
-    const material = createOAuthMaterial()
+    const material = createIntegrationFlowMaterial()
     const pending = {
       provider: 'github' as const,
       companyId: 'company-private-123',

@@ -205,7 +205,7 @@ export function isOAuthProviderId(value: string): value is OAuthProviderId {
 
 export function sha256(value: string): string {
   // OAuth state and nonces are 256-bit CSPRNG tokens, not human passwords; a fast lookup digest is appropriate.
-  return createHash('sha256').update(value).digest('hex') // codeql[js/insufficient-password-hash]
+  return createHash('sha256').update(value).digest('hex')
 }
 
 export function oauthStateSettingKey(state: string): string {
@@ -316,7 +316,7 @@ export function buildAuthorizationUrl(params: {
   return url.href
 }
 
-export function createOAuthMaterial() {
+export function createIntegrationFlowMaterial() {
   const state = randomBytes(32).toString('base64url')
   const codeVerifier = randomBytes(32).toString('base64url')
   const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url')
