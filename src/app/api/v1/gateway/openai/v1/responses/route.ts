@@ -40,6 +40,9 @@ function responsesErrorResponse(err: unknown, requestId: string): NextResponse {
 export const POST = platformRoute(
   { scope: 'ai:chat', body: schema, allowCompanyScope: true, rateLimit: { limit: 120, windowMs: 60_000 } },
   async ({ principal, body, request, requestId }) => {
+    if (principal.projectId) {
+      throw new PlatformError(403, 'forbidden', 'Project-scoped keys cannot access the company AI gateway; create a workspace-wide key for Cline or other IDE clients.');
+    }
     const companyId = principal.companyId || principal.workspaceId;
     if (!companyId) throw new PlatformError(403, 'forbidden', 'Tenant identity required');
 

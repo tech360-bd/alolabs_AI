@@ -27,7 +27,7 @@ export interface CompanyAIActor {
 
 export interface CompanyAIRequestOptions {
   profile: ModelRoutingProfile;
-  dataClassification?: 'confidential' | 'restricted';
+  dataClassification?: DataClassification;
   agentId?: string;
   departmentId?: string;
   workflowId?: string;
@@ -324,7 +324,7 @@ async function buildPreparedRouting(input: {
   if (!isProfile(input.options.profile)) throw new CompanyAIError('Unsupported routing profile', 400, 'INVALID_PROFILE');
   const employeeDailyTokenBudget = await validateAttribution(input.actor, input.options);
   const requestId = input.options.requestId ?? `ai_${randomUUID()}`;
-  const classification: DataClassification = input.options.dataClassification === 'restricted' ? 'restricted' : 'confidential';
+  const classification: DataClassification = input.options.dataClassification ?? 'confidential';
   const [company, companySettings, companyBudget, routingRow] = await Promise.all([
     db.company.findUnique({ where: { id: input.actor.companyId }, select: { id: true, status: true, paidApiAllowed: true } }),
     db.companySettings.findUnique({ where: { companyId: input.actor.companyId }, select: { externalDataProcessingApproved: true, confidentialDataExternalAllowed: true } }),
@@ -549,6 +549,37 @@ async function buildPreparedRouting(input: {
     usage,
     employeeDailyTokenBudget,
   };
+}
+
+/**
+ * Read-only model discovery for protocol clients. It uses the same company,
+ * profile, provider, model-permission, external-processing, verification and
+ * quota checks as generation; callers never receive a platform-wide catalog or
+ * provider secrets.
+ */
+export async function listAuthorizedCompanyChatModels(
+  actor: CompanyAIActor,
+  profile: ModelRoutingProfile,
+): Promise<Array<Pick<CandidateModel, 'modelId' | 'routerName' | 'isLocal' | 'capabilities' | 'contextLength'>>> {
+  const prepared = await buildPreparedRouting({
+    actor,
+    options: { profile, dataClassification: 'confidential' },
+    requiredContextTokens: 1,
+  });
+  return orderEligibleCandidates(prepared.candidates.map((candidate) => ({
+    candidate,
+    eligibility: {
+      eligible: true,
+      reason: candidate.routeKind ?? 'authorized',
+      ...(candidate.routeKind ? { kind: candidate.routeKind } : {}),
+    } as RoutingEligibility,
+  }))).map((candidate) => ({
+    modelId: candidate.modelId,
+    routerName: candidate.routerName,
+    isLocal: candidate.isLocal,
+    capabilities: candidate.capabilities,
+    contextLength: candidate.contextLength,
+  }));
 }
 
 async function throwDeferred(

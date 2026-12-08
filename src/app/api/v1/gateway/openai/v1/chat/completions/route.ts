@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { platformRoute, json, PlatformError } from '@/lib/platform/http';
 import {
   formatOpenAIChatResponse,
+  formatOpenAIChatSseResponse,
   formatOpenAISseChunk,
   formatProtocolErrorEnvelope,
   parseOpenAIChatRequest,
@@ -44,6 +45,9 @@ function openAiErrorResponse(err: unknown, requestId: string): NextResponse {
 export const POST = platformRoute(
   { scope: 'ai:chat', body: schema, allowCompanyScope: true, rateLimit: { limit: 120, windowMs: 60_000 } },
   async ({ principal, body, requestId, request }) => {
+    if (principal.projectId) {
+      throw new PlatformError(403, 'forbidden', 'Project-scoped keys cannot access the company AI gateway; create a workspace-wide key for Cline or other IDE clients.');
+    }
     const companyId = principal.companyId || principal.workspaceId;
     if (!companyId) throw new PlatformError(403, 'forbidden', 'Tenant identity required');
 
@@ -52,6 +56,32 @@ export const POST = platformRoute(
     const caps: ExtendedCapability[] = ['chat'];
     if (aiRequest.tools?.length) caps.push('tool-calling');
     if (aiRequest.messages.some((m) => m.imageUrls?.length)) caps.push('image-input');
+
+    if (aiRequest.stream && aiRequest.tools?.length) {
+      // The internal provider stream abstraction does not promise tool-call
+      // deltas. Buffer tool-enabled completions and emit the complete OpenAI
+      // tool_calls chunk so Cline and other tool clients never lose a call.
+      try {
+        const result = await executeCommandRoute({
+          companyId,
+          userId: principal.userId,
+          role: principal.role,
+          requestId,
+          request: { ...aiRequest, stream: false },
+          requiredCapabilities: caps,
+        });
+        return new NextResponse(formatOpenAIChatSseResponse(result.response, result.selectedProvider), {
+          status: 200,
+          headers: {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'cache-control': 'no-cache',
+            'x-request-id': requestId,
+          },
+        });
+      } catch (error) {
+        return openAiErrorResponse(error, requestId);
+      }
+    }
 
     if (aiRequest.stream) {
       const streamAbortController = new AbortController();

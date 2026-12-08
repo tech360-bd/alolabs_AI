@@ -18,18 +18,24 @@
  * 2. `piper` — the Piper HTTP server used for offline Bangla voices:
  *       POST {base}?text=...            → audio/wav bytes
  *
+ * Optional ALO extension for providers with native alignment data:
+ *   X-ALO-Phoneme-Timings: [{"phoneme":"AA1","startMs":0,"endMs":90}]
+ *   X-ALO-Audio-Duration-Ms: 1234
+ * Timings are per audio chunk, strictly validated, and omitted if absent or
+ * malformed. Standard OpenAI/Piper responses do not provide this extension.
+ *
  * CONFIGURATION (all optional; nothing is enabled by default)
  * ----------------------------------------------------------
  *   VOICE_TTS_PROVIDER=openai|piper|none          (default: none)
  *   VOICE_TTS_BASE_URL=http://127.0.0.1:8880/v1
  *   VOICE_TTS_MODEL=kokoro                        (openai contract only)
  *   VOICE_TTS_VOICE=bn_female_01                  (default voice id)
- *   VOICE_TTS_LANGUAGES=bn-BD,en-US,hi-IN         (comma list; default bn-BD)
+ *   VOICE_TTS_LANGUAGES=bn-BD,en-US,bn-en         (comma list; default bn-BD; mixed is explicit)
  *
  *   VOICE_ASR_PROVIDER=openai|none                (default: none)
  *   VOICE_ASR_BASE_URL=http://127.0.0.1:8000/v1
  *   VOICE_ASR_MODEL=whisper-large-v3
- *   VOICE_ASR_LANGUAGES=bn-BD,en-US,hi-IN,ar-SA
+ *   VOICE_ASR_LANGUAGES=bn-BD,en-US,bn-en,hi-IN,ar-SA
  *
  * HONESTY RULES BAKED IN
  * ----------------------
@@ -50,12 +56,16 @@ import type {
   TtsEngine,
   TtsRequest,
   TtsResult,
+  TtsBytesResult,
   VoiceOption,
 } from '../speech'
 import { SpeechEngineUnavailableError } from '../speech'
+import { parseTimedPhonemes } from '../phoneme-timing'
+import { canonicalAudioContentType, ttsAudioFormatFromContentType, type TtsAudioFormat } from '../audio-format'
 
 const DEFAULT_LANGUAGES = ['bn-BD']
 const HEALTH_TTL_MS = 10_000
+const GENERIC_BINARY_AUDIO_MIME_TYPES = new Set(['application/octet-stream', 'binary/octet-stream', 'application/binary'])
 
 export interface HttpEngineConfig {
   id: string
@@ -140,15 +150,54 @@ function storageKeyFor(engine: string, format: string): string {
  * silently refuse to play a perfectly good file, which looks like an engine
  * bug rather than a metadata one.
  */
-export function sniffContentType(bytes: Buffer, requestedFormat: string): string {
-  if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE') {
-    return 'audio/wav'
+export class UnsupportedTtsAudioFormatError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UnsupportedTtsAudioFormatError'
   }
-  if (bytes.length >= 3 && bytes.toString('ascii', 0, 3) === 'ID3') return 'audio/mpeg'
-  // MPEG audio frame sync: 11 set bits.
-  if (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) return 'audio/mpeg'
-  if (bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'OggS') return 'audio/ogg'
-  return requestedFormat === 'wav' ? 'audio/wav' : 'audio/mpeg'
+}
+
+/**
+ * Detect the returned audio container from bytes and/or the provider's MIME
+ * header. The requested format is deliberately never used as a fallback: it is
+ * a preference, not evidence about the bytes that actually arrived.
+ */
+export function sniffContentType(bytes: Buffer, _requestedFormat: string, declaredContentType?: string | null): string {
+  const declaredMime = declaredContentType?.split(';', 1)[0]?.trim().toLowerCase()
+  const declaredFormat = ttsAudioFormatFromContentType(declaredContentType)
+  const declaredAudio = Boolean(declaredMime?.startsWith('audio/'))
+  const byteFormat: TtsAudioFormat | 'ogg' | null =
+    bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE'
+      ? 'wav'
+      : bytes.length >= 3 && bytes.toString('ascii', 0, 3) === 'ID3'
+        ? 'mp3'
+        : bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0
+          ? 'mp3'
+          : bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'OggS'
+            ? 'ogg'
+            : null
+
+  if (byteFormat === 'ogg' || (declaredAudio && !declaredFormat)) {
+    throw new UnsupportedTtsAudioFormatError(`provider returned unsupported audio format${declaredMime ? ` "${declaredMime}"` : ''}; only MP3 and PCM WAV are accepted`)
+  }
+  if (byteFormat && declaredMime && !declaredFormat && !GENERIC_BINARY_AUDIO_MIME_TYPES.has(declaredMime)) {
+    throw new UnsupportedTtsAudioFormatError(`provider audio bytes identify as ${byteFormat}, but Content-Type declares non-audio "${declaredMime}"`)
+  }
+  if (byteFormat && declaredFormat && byteFormat !== declaredFormat) {
+    throw new UnsupportedTtsAudioFormatError(`provider audio bytes identify as ${byteFormat}, but Content-Type declares ${declaredMime}`)
+  }
+
+  const actualFormat = byteFormat ?? declaredFormat
+  if (!actualFormat) {
+    throw new UnsupportedTtsAudioFormatError('provider returned audio with an unrecognized container; refusing to infer the format from the request')
+  }
+  if (actualFormat === 'wav' && byteFormat !== 'wav') {
+    throw new UnsupportedTtsAudioFormatError('provider declared WAV but the response does not contain a RIFF/WAVE header')
+  }
+  if (actualFormat === 'mp3' && byteFormat !== 'mp3') {
+    throw new UnsupportedTtsAudioFormatError('provider declared MP3 but the response has no ID3 tag or MPEG frame sync')
+  }
+  return canonicalAudioContentType(actualFormat)
 }
 
 export function estimateAudioDurationMs(bytes: number, format: string): number {
@@ -286,7 +335,7 @@ export class HttpTtsEngine implements TtsEngine {
    * waiting for a whole file. Kept separate from `synthesize` so the batch path
    * stays simple and testable.
    */
-  async synthesizeBytes(req: TtsRequest): Promise<{ bytes: Buffer; format: string; contentType: string }> {
+  async synthesizeBytes(req: TtsRequest): Promise<TtsBytesResult> {
     const format = req.settings?.format === 'wav' ? 'wav' : 'mp3'
     const voiceId = req.voiceId ?? this.config.defaultVoice ?? 'default'
     const timeoutMs = this.config.timeoutMs ?? 20_000
@@ -313,12 +362,30 @@ export class HttpTtsEngine implements TtsEngine {
       if (bytes.byteLength === 0) {
         throw new SpeechEngineUnavailableError(this.info.id, 'engine returned zero bytes of audio')
       }
+      let contentType: string
+      try {
+        contentType = sniffContentType(bytes, format, response.headers.get('content-type'))
+      } catch (error) {
+        throw new SpeechEngineUnavailableError(this.info.id, error instanceof Error ? error.message : 'provider returned an unsupported audio format')
+      }
+      const actualFormat: TtsAudioFormat = contentType === 'audio/wav' ? 'wav' : 'mp3'
+      const durationHeader = response.headers.get('x-alo-audio-duration-ms')
+      const durationValue = durationHeader === null ? Number.NaN : Number(durationHeader)
+      const durationMs = Number.isSafeInteger(durationValue) && durationValue > 0 && durationValue <= 600_000
+        ? durationValue
+        : undefined
+      const timingHeader = response.headers.get('x-alo-phoneme-timings')
+      let phonemeTimings: ReturnType<typeof parseTimedPhonemes> = null
+      if (timingHeader && timingHeader.length <= 16_384) {
+        try { phonemeTimings = parseTimedPhonemes(JSON.parse(timingHeader)) } catch { /* optional metadata must not break playable audio */ }
+      }
       return {
         bytes,
-        format,
-        // The engine decides what it actually produced; a WAV engine asked for
-        // "mp3" must not be labelled mp3, or the browser refuses to decode it.
-        contentType: sniffContentType(bytes, format),
+        // The provider's actual container, not the requested response_format.
+        format: actualFormat,
+        contentType,
+        ...(durationMs !== undefined && durationMs > 0 ? { durationMs } : {}),
+        ...(phonemeTimings ? { phonemeTimings } : {}),
       }
     } catch (err) {
       if (err instanceof SpeechEngineUnavailableError) throw err

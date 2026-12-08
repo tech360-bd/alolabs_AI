@@ -281,6 +281,7 @@ export const DASHBOARD_NAV: DashboardNavGroup[] = [
     label: "Management",
     items: [
       { id: "crm-connections", label: "CRM Connections", icon: ArrowRightLeft },
+      { id: "connected-services", label: "Connected Services", icon: Plug },
       { id: "approvals", label: "Approvals", icon: CheckSquare },
       { id: "workflows", label: "Workflows", icon: Zap },
       { id: "automation", label: "Automation", icon: Workflow },
@@ -527,6 +528,7 @@ export const DASHBOARD_PANELS: Record<string, () => Promise<{ default: Component
   "cost-estimate": () => import('@/components/panels/cost-estimate-panel') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
   "crm-builder": () => import('@/components/pages/crm-builder') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
   "crm-connections": () => import('@/components/panels/crm-connections-panel') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
+  "connected-services": () => import('@/components/panels/connected-services-panel') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
   "crm-manager": () => import('@/components/panels/crm-deals-panel') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
   "dashboard": () => import('@/components/pages/dashboard') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,
   "data-lake": () => import('@/components/enterprise/panels/data-lake') as unknown as Promise<{ default: ComponentType<DashboardPanelProps> }>,

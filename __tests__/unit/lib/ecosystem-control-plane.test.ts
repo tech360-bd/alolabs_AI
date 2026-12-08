@@ -4,6 +4,8 @@ import {
   formatAnthropicMessagesResponse,
   formatGeminiGenerateResponse,
   formatOpenAIChatResponse,
+  formatOpenAIChatSseResponse,
+  formatOpenAISseChunk,
   formatOpenAIResponsesResult,
   parseAnthropicMessagesRequest,
   parseGeminiGenerateRequest,
@@ -107,6 +109,71 @@ describe('Multi-Protocol Gateway & Guarded Redaction', () => {
     expect(formatOpenAIResponsesResult(mockAiRes).object).toBe('response');
     expect(formatGeminiGenerateResponse(mockAiRes).candidates[0]?.content.parts[0]?.text).toBe('Ready');
   });
+
+  it('formats buffered Cline tool calls as OpenAI-compatible SSE without dropping arguments', () => {
+    const stream = formatOpenAIChatSseResponse({
+      id: 'tool-response-1',
+      model: 'qwen-coder',
+      content: '',
+      finishReason: 'tool-calls',
+      usage: { promptTokens: 12, completionTokens: 7, totalTokens: 19 },
+      latencyMs: 25,
+      toolCalls: [{
+        id: 'call_1',
+        type: 'function',
+        function: { name: 'read_file', arguments: '{"path":"src/app.ts"}' },
+      }],
+    }, 'tenant-provider');
+    const events = stream
+      .split('\n\n')
+      .map((event) => event.replace(/^data:\s*/, ''))
+      .filter((event) => event && event !== '[DONE]')
+      .map((event) => JSON.parse(event) as {
+        choices: Array<{ delta: { tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> }; finish_reason: string | null }>
+        usage?: { total_tokens: number }
+      });
+    expect(events[0]?.choices[0]?.delta.tool_calls?.[0]).toMatchObject({
+      id: 'call_1',
+      function: { name: 'read_file', arguments: '{"path":"src/app.ts"}' },
+    });
+    expect(events[1]?.choices[0]?.finish_reason).toBe('tool_calls');
+    expect(events[1]?.usage?.total_tokens).toBe(19);
+    expect(stream.endsWith('data: [DONE]\n\n')).toBe(true);
+  });
+
+  it('maps internal finish reasons to OpenAI Chat and SSE values', () => {
+    const response = {
+      id: 'finish-reason-test',
+      model: 'qwen2.5-coder:7b',
+      content: '',
+      usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+      latencyMs: 1,
+    }
+    const nonStreamingReason = (finishReason: 'stop' | 'length' | 'tool-calls' | 'content-filter') =>
+      formatOpenAIChatResponse({ ...response, finishReason }).choices[0]?.finish_reason
+    expect(nonStreamingReason('stop')).toBe('stop')
+    expect(nonStreamingReason('length')).toBe('length')
+    expect(nonStreamingReason('tool-calls')).toBe('tool_calls')
+    expect(nonStreamingReason('content-filter')).toBe('content_filter')
+
+    const bufferedReason = (finishReason: 'length' | 'content-filter') => {
+      const frames = formatOpenAIChatSseResponse({ ...response, finishReason })
+        .split('\n\n')
+        .filter((frame) => frame.startsWith('data: {'))
+      const finalFrame = frames.at(-1)!
+      return (JSON.parse(finalFrame.slice('data: '.length)) as { choices: Array<{ finish_reason: string }> }).choices[0]?.finish_reason
+    }
+    expect(bufferedReason('length')).toBe('length')
+    expect(bufferedReason('content-filter')).toBe('content_filter')
+
+    const streamedChunk = formatOpenAISseChunk({
+      id: 'stream-finish-reason-test',
+      model: 'qwen2.5-coder:7b',
+      content: '',
+      finishReason: 'content-filter',
+    })
+    expect(JSON.parse(streamedChunk.slice('data: '.length).trim()).choices[0].finish_reason).toBe('content_filter')
+  })
 
   it('redacts sensitive API tokens and private keys in guarded privacy mode', () => {
     const raw =

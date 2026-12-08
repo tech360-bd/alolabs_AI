@@ -7,6 +7,7 @@ import {
   trackAttempt,
   resetAttempts,
   getLockoutStatus,
+  SharedRateLimitUnavailableError,
 } from '@/lib/security/rate-limiter';
 
 describe('Rate Limiter', () => {
@@ -56,6 +57,12 @@ describe('Rate Limiter', () => {
       const userB = await checkLimit('rl-test-indep:user-b', 3, 60_000);
       expect(userB.allowed).toBe(true);
       expect(userB.remaining).toBe(2);
+    });
+
+    it('can fail closed rather than using a process-local fallback for public abuse limits', async () => {
+      await expect(checkLimit('rl-test-shared-required', 12, 600_000, { requireShared: true }))
+        .rejects.toBeInstanceOf(SharedRateLimitUnavailableError);
+      expect((await checkLimit('rl-test-shared-required', 12, 600_000)).allowed).toBe(true);
     });
   });
 

@@ -4,11 +4,16 @@
   "type": "module",
   "scripts": {
     "test": "node --test login.test.mjs",
+    "test:digital-human": "npm run test:digital-human-runtime && npm run test:digital-human-dashboard",
+    "test:digital-human-runtime": "node digital-human-runtime.mjs",
+    "test:digital-human-dashboard": "node --test --test-concurrency=1 digital-human-dashboard.test.mjs",
+    "test:visitor-assistant": "node --test --test-concurrency=1 visitor-assistant.test.mjs",
     "test:crm-panel": "node --test --test-concurrency=1 crm-panel.test.mjs",
     "test:command-center": "node --test --test-concurrency=1 command-center.test.mjs",
     "test:ecosystem": "node --test --test-concurrency=1 ecosystem-control-plane.test.mjs"
   },
   "devDependencies": {
+    "@sparticuz/chromium": "147.0.2",
     "playwright": "1.58.2"
   }
 }

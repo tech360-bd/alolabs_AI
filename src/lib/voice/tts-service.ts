@@ -32,6 +32,8 @@ import {
 import { ensureSpeechEngines } from './speech-bootstrap'
 import { normalizeForSpeech, splitIntoSpeechSentences } from './bangla-text'
 import { meterTtsUsage } from './metering'
+import { parseTimedPhonemes, type TimedPhoneme } from './phoneme-timing'
+import { ttsAudioFormatFromContentType, type TtsAudioFormat } from './audio-format'
 
 export interface TtsRequestInput {
   companyId: string
@@ -62,6 +64,8 @@ export interface TtsJobResult {
   /** The exact text that was synthesized (after normalization). */
   normalizedText?: string
   substitutions?: Array<{ from: string; to: string; rule: string }>
+  /** Present only when every audio chunk included valid provider timings. */
+  phonemeTimings?: TimedPhoneme[]
   error?: string
   notice: string
 }
@@ -79,6 +83,11 @@ async function loadPronunciation(companyId: string, language: string) {
 
 function chunksFor(text: string, language: string, skipNormalization?: boolean) {
   if (skipNormalization) return { chunks: [text], substitutions: [] as Array<{ from: string; to: string; rule: string }>, normalized: text }
+  if (language.toLowerCase() === 'bn-en') {
+    // Preserve code-switched spellings and number style for bilingual engines;
+    // Bangla-only number expansion can damage English segments in mixed text.
+    return { chunks: splitIntoSpeechSentences(text, 280), substitutions: [] as Array<{ from: string; to: string; rule: string }>, normalized: text }
+  }
   const pending = normalizeForSpeech(text, language)
   return {
     chunks: splitIntoSpeechSentences(pending.text, 280),
@@ -166,28 +175,75 @@ export async function runTtsJob(input: TtsRequestInput): Promise<TtsJobResult> {
     }
   }
 
-  const format = input.settings?.format === 'wav' ? 'wav' : 'mp3'
+  const requestedFormat: TtsAudioFormat = input.settings?.format === 'wav' ? 'wav' : 'mp3'
 
   try {
     let totalDuration = 0
     let totalBytes = 0
+    let phonemeAlignmentComplete = true
+    let chunkOffsetMs = 0
     const audioParts: Buffer[] = []
+    const alignedPhonemes: TimedPhoneme[] = []
+    let actualFormat: TtsAudioFormat | undefined
 
     for (let index = 0; index < chunks.length; index++) {
       const chunk = chunks[index]
       try {
-        // Prefer the byte-returning path when the engine offers it.
-        const withBytes = engine as TtsEngine & { synthesizeBytes?: (req: unknown) => Promise<{ bytes: Buffer }> }
-        if (typeof withBytes.synthesizeBytes === 'function') {
-          const { bytes } = await withBytes.synthesizeBytes({
+        // Prefer the byte-returning path when the engine offers it. Alignment
+        // is accepted only from provider metadata; we never infer phone times.
+        if (typeof engine.synthesizeBytes === 'function') {
+          const synthesized = await engine.synthesizeBytes({
             text: chunk,
             language,
             voiceId: input.voiceLibraryItemId,
             settings: input.settings,
           })
+          const { bytes } = synthesized
+          if (synthesized.format !== 'mp3' && synthesized.format !== 'wav') {
+            throw new Error(`provider returned unsupported audio format "${String(synthesized.format)}"`)
+          }
+          const contentTypeFormat = ttsAudioFormatFromContentType(synthesized.contentType)
+          if (!contentTypeFormat || contentTypeFormat !== synthesized.format) {
+            throw new Error(`provider format metadata mismatch: format=${synthesized.format}, content-type=${synthesized.contentType}`)
+          }
+          if (actualFormat && actualFormat !== synthesized.format) {
+            throw new Error(`provider changed audio format between chunks (${actualFormat} then ${synthesized.format}); refusing to concatenate mixed containers`)
+          }
+          actualFormat = synthesized.format
           audioParts.push(bytes)
           totalBytes += bytes.byteLength
-          totalDuration += estimateChunkDuration(chunk, language)
+
+          let chunkDurationMs = synthesized.durationMs
+          let exactChunkDuration = Number.isSafeInteger(chunkDurationMs) && (chunkDurationMs ?? 0) > 0
+          if (synthesized.format === 'wav') {
+            // WAV processing here supports validated PCM only, both for exact
+            // duration measurement and for safe multi-chunk merging.
+            chunkDurationMs = wavDurationSeconds(bytes) * 1000
+            exactChunkDuration = chunkDurationMs > 0
+          }
+          if (!Number.isFinite(chunkDurationMs) || (chunkDurationMs ?? 0) <= 0) {
+            chunkDurationMs = estimateChunkDuration(chunk, language) * 1000
+            exactChunkDuration = false
+          }
+          chunkDurationMs = Math.max(1, Math.round(chunkDurationMs!))
+          totalDuration += chunkDurationMs / 1000
+          // A later chunk's start is provider-aligned only when every prior
+          // chunk duration is measured from WAV bytes or reported by provider.
+          if (!exactChunkDuration && index < chunks.length - 1) phonemeAlignmentComplete = false
+
+          const chunkAlignment = parseTimedPhonemes(synthesized.phonemeTimings)
+          if (!chunkAlignment) {
+            phonemeAlignmentComplete = false
+          } else {
+            const offset = Math.round(chunkOffsetMs)
+            alignedPhonemes.push(...chunkAlignment.map((timing) => ({
+              ...timing,
+              startMs: timing.startMs + offset,
+              endMs: timing.endMs + offset,
+            })))
+            if (!parseTimedPhonemes(alignedPhonemes)) phonemeAlignmentComplete = false
+          }
+          chunkOffsetMs += chunkDurationMs
         } else {
           const result = await engine.synthesize({
             text: chunk,
@@ -196,6 +252,7 @@ export async function runTtsJob(input: TtsRequestInput): Promise<TtsJobResult> {
             settings: input.settings,
           })
           totalDuration += result.durationSeconds
+          phonemeAlignmentComplete = false
         }
       } catch (chunkErr) {
         const message = chunkErr instanceof Error ? chunkErr.message : 'synthesis failed'
@@ -203,6 +260,10 @@ export async function runTtsJob(input: TtsRequestInput): Promise<TtsJobResult> {
       }
     }
 
+    // Use the provider's verified container for naming, MIME type and job
+    // metadata. Keep the requested format only for legacy engines that return
+    // no byte payload through synthesizeBytes().
+    const outputFormat = actualFormat ?? requestedFormat
     let outputKey: string | null = null
     let storageError: string | null = null
 
@@ -211,10 +272,10 @@ export async function runTtsJob(input: TtsRequestInput): Promise<TtsJobResult> {
         // Chunks are independent files. Concatenating raw bytes corrupts a WAV
         // (the header keeps the first chunk's length, so players stop after
         // sentence one). Merge per format instead.
-        const merged = concatSpeechChunks(audioParts, format)
+        const merged = concatSpeechChunks(audioParts, outputFormat)
         // Prefer the real measured duration over the estimate when the merged
         // artefact can be measured.
-        if (format === 'wav') {
+        if (outputFormat === 'wav') {
           try {
             totalDuration = wavDurationSeconds(merged)
           } catch {
@@ -222,9 +283,9 @@ export async function runTtsJob(input: TtsRequestInput): Promise<TtsJobResult> {
           }
         }
         const storage = getStorage()
-        const upload = await storage.upload(merged, `tts-${job.id}.${format}`, {
+        const upload = await storage.upload(merged, `tts-${job.id}.${outputFormat}`, {
           folder: 'voice/tts',
-          mimeType: format === 'wav' ? 'audio/wav' : 'audio/mpeg',
+          mimeType: outputFormat === 'wav' ? 'audio/wav' : 'audio/mpeg',
           companyId: input.companyId,
         })
         outputKey = upload.id
@@ -244,7 +305,7 @@ export async function runTtsJob(input: TtsRequestInput): Promise<TtsJobResult> {
       data: {
         status: 'completed',
         outputKey,
-        outputFormat: format,
+        outputFormat,
         durationSeconds: Math.round(totalDuration * 10) / 10,
         provider: engine.info.id,
         simulated: false,
@@ -271,7 +332,10 @@ export async function runTtsJob(input: TtsRequestInput): Promise<TtsJobResult> {
       provider: engine.info.id,
       normalizedText: normalized,
       substitutions,
-      notice: `Synthesized ${chunks.length} sentence chunk(s) with ${engine.info.id}.`,
+      ...(phonemeAlignmentComplete && alignedPhonemes.length > 0
+        ? { phonemeTimings: alignedPhonemes }
+        : {}),
+      notice: `Synthesized ${chunks.length} sentence chunk(s) with ${engine.info.id}.${outputFormat !== requestedFormat ? ` The provider returned ${outputFormat.toUpperCase()} instead of requested ${requestedFormat.toUpperCase()}; the stored file uses the actual format.` : ''}`,
     }
   } catch (err) {
     const message = err instanceof SpeechEngineUnavailableError
@@ -298,7 +362,7 @@ export async function runTtsJob(input: TtsRequestInput): Promise<TtsJobResult> {
 /** Planning duration for a chunk (engines report real duration when available). */
 function estimateChunkDuration(text: string, language: string): number {
   const chars = [...text].length
-  const cps = language.toLowerCase().startsWith('bn') ? 13 : 15
+  const cps = language.toLowerCase() === 'bn-en' ? 14 : language.toLowerCase().startsWith('bn') ? 13 : 15
   return chars / cps
 }
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { fetchApi } from '@/lib/api-client'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -16,8 +16,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Switch } from '@/components/ui/switch'
 import ThreeAvatarStage from '@/components/digital-human/three-avatar-stage'
 import LiveConversation from '@/components/digital-human/live-conversation'
+import type { FacialAnimationAdapter } from '@/lib/digital-human/facial-animation-adapter'
 
 export default function HumanAvatarVoicePage() {
+  const audioLevelRef = useRef(0)
+  const [facialAdapter, setFacialAdapter] = useState<FacialAnimationAdapter | null>(null)
   const [prompt, setPrompt] = useState('')
   const [voiceStyle, setVoiceStyle] = useState('natural')
   const [consent, setConsent] = useState(false)
@@ -66,8 +69,8 @@ export default function HumanAvatarVoicePage() {
 
   return (
     <div className="space-y-4">
-      <ThreeAvatarStage />
-      <LiveConversation />
+      <ThreeAvatarStage audioLevelRef={audioLevelRef} onFacialAdapterReady={setFacialAdapter} />
+      <LiveConversation audioLevelRef={audioLevelRef} facialAdapter={facialAdapter} />
       <Card className="max-w-2xl">
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2"><UserCircle className="h-4 w-4 text-teal-500" />Avatar & Voice Generation</CardTitle>

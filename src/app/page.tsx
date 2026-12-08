@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import { AgentosHome } from '@/components/agentos/agentos-home'
+import { VisitorAssistantWidget } from '@/components/agentos/visitor-assistant-widget'
 import { BRAND, publicSiteIcons } from '@/lib/brand/public'
 import './public-design.css'
 import './agentos-3d.css'
@@ -23,6 +24,7 @@ import './agentos-3d.css'
  * `/site` was effectively unreachable from the root domain.
  */
 
+export const dynamic = 'force-dynamic'
 export const viewport: Viewport = { themeColor: BRAND.blue }
 
 export const metadata: Metadata = {
@@ -70,5 +72,11 @@ export const metadata: Metadata = {
 }
 
 export default function HomePage() {
-  return <AgentosHome />
+  const publicAssistantEnabled = process.env.PUBLIC_SITE_ASSISTANT_ENABLED === 'true'
+  return (
+    <>
+      <AgentosHome />
+      {publicAssistantEnabled && <VisitorAssistantWidget />}
+    </>
+  )
 }

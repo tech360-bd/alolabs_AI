@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024
-const SUPPORTED_LANGUAGES = new Set(['bn-BD', 'en-US'])
+const SUPPORTED_LANGUAGES = new Set(['bn-BD', 'en-US', 'bn-en'])
 const SUPPORTED_AUDIO_TYPES = new Set([
   'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/mp3',
   'audio/wav', 'audio/wave', 'audio/x-wav', 'audio/aac', 'audio/flac',
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
   }
   const language = form.get('language')
   if (typeof language !== 'string' || !SUPPORTED_LANGUAGES.has(language)) {
-    return NextResponse.json({ error: 'Language must be bn-BD or en-US.' }, { status: 400 })
+    return NextResponse.json({ error: 'Language must be bn-BD, en-US, or bn-en (mixed Bangla-English).' }, { status: 400 })
   }
 
   let storage
