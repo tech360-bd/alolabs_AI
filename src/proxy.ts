@@ -410,7 +410,17 @@ export async function proxy(request: NextRequest) {
     response.headers.set('Strict-Transport-Security', 'max-age=31536000');
   }
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // The authenticated dashboard's Digital Human panel captures microphone
+  // audio only after an explicit user action and browser permission prompt.
+  // Keep camera/geolocation denied everywhere and microphone denied outside
+  // this same-origin page; this policy does not grant browser-level permission.
+  const dashboardSpeechCapture = isPageRoute && pathname === '/dashboard';
+  response.headers.set(
+    'Permissions-Policy',
+    dashboardSpeechCapture
+      ? 'camera=(), microphone=(self), geolocation=()'
+      : 'camera=(), microphone=(), geolocation=()',
+  );
 
   // ── Page auth enforcement: private routes require a verified session cookie
   if (isPageRoute && isPrivatePageRoute(pathname)) {

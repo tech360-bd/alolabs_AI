@@ -97,10 +97,17 @@ describe('sniffContentType', () => {
     expect(sniffContentType(Buffer.from([0xff, 0xfb, 0x90, 0x00]), 'wav')).toBe('audio/mpeg')
   })
 
-  it('falls back to the requested format for unrecognised bytes', async () => {
+  it('refuses to infer a container from the requested format when bytes and MIME are unknown', async () => {
     const { sniffContentType } = await import('@/lib/voice/speech-adapters/http-engine')
-    expect(sniffContentType(Buffer.from([0, 1, 2, 3]), 'wav')).toBe('audio/wav')
-    expect(sniffContentType(Buffer.from([0, 1, 2, 3]), 'mp3')).toBe('audio/mpeg')
+    expect(() => sniffContentType(Buffer.from([0, 1, 2, 3]), 'wav')).toThrow(/unrecognized container/i)
+    expect(() => sniffContentType(Buffer.from([0, 1, 2, 3]), 'mp3', 'application/octet-stream')).toThrow(/unrecognized container/i)
+  })
+
+  it('rejects a provider MIME type that contradicts the detected container', async () => {
+    const { sniffContentType } = await import('@/lib/voice/speech-adapters/http-engine')
+    const mp3 = Buffer.from([0xff, 0xfb, 0x90, 0x00])
+    expect(() => sniffContentType(mp3, 'wav', 'audio/wav')).toThrow(/content-type declares/i)
+    expect(() => sniffContentType(mp3, 'mp3', 'text/html')).toThrow(/non-audio/i)
   })
 })
 

@@ -54,10 +54,25 @@ export interface TtsResult {
   simulated: boolean
 }
 
+import type { TtsAudioFormat } from './audio-format'
+
+export interface TtsBytesResult {
+  bytes: Buffer
+  /** Actual, sniffed container format returned by the provider, not the request. */
+  format: TtsAudioFormat
+  contentType: string
+  /** Provider-reported or measured duration for this audio chunk. */
+  durationMs?: number
+  /** Optional provider-supplied alignment; timestamps are relative to this chunk. */
+  phonemeTimings?: import('./phoneme-timing').TimedPhoneme[]
+}
+
 export interface TtsEngine {
   readonly info: SpeechEngineInfo
   voices(): Promise<VoiceOption[]>
   synthesize(req: TtsRequest): Promise<TtsResult>
+  /** Optional real-byte path used by the tenant TTS job and live Digital Human. */
+  synthesizeBytes?(req: TtsRequest): Promise<TtsBytesResult>
 }
 
 export interface AsrRequest {
@@ -200,6 +215,10 @@ export function estimateSpeechDurationSeconds(text: string, wordsPerMinute = 130
 /** Language support check callers must run before metering. */
 export function engineSupportsLanguage(engineInfo: SpeechEngineInfo, language: string): boolean {
   if (!engineInfo.available) return false
+  const normalized = language.toLowerCase()
+  // Mixed Bangla-English is a distinct provider capability. A Bangla-only
+  // model must not silently pass this gate just because both tags start `bn`.
+  if (normalized === 'bn-en') return engineInfo.languages.some((item) => item.toLowerCase() === 'bn-en')
   const base = language.split('-')[0].toLowerCase()
   return engineInfo.languages.some((l) => l.toLowerCase() === language.toLowerCase() || l.toLowerCase().split('-')[0] === base)
 }

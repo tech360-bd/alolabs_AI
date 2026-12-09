@@ -74,7 +74,7 @@
     "emotion": {
       "type": "object", "additionalProperties": false, "required": ["label", "intensity"],
       "properties": {
-        "label": { "enum": ["neutral", "happy", "sad", "confident", "thinking", "excited", "caring", "serious"] },
+        "label": { "enum": ["neutral", "happy", "sad", "angry", "relaxed", "surprised", "confident", "thinking", "excited", "caring", "serious"] },
         "intensity": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },

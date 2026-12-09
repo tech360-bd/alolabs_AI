@@ -32,6 +32,9 @@ const MECHANISMS = [
   ['v1Handler', /\bv1Handler\b/],
   ['platformHandler', /\bplatformHandler\b|\bplatformRoute\b/],
   ['withCompany', /\bwithCompany\b/],
+  // Company OAuth routes require an authenticated user and company context;
+  // connector mutations also opt in to owner/admin authorization.
+  ['company-oauth', /\brequireCompanyIntegrationActor\b/],
   ['mail-session', /\bauthenticateMailSession\b/],
   // The Studio's shared guard requires a super-admin role and resolves tenant
   // context from the authenticated session before any handler work.

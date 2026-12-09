@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { AnimationAction, AnimationMixer, WebGLRenderer } from 'three'
+import {
+  createMorphTargetFacialAnimationAdapter,
+  type FacialAnimationAdapter,
+} from '@/lib/digital-human/facial-animation-adapter'
+import type { LoadedVrmAvatar } from '@/lib/digital-human/vrm-runtime'
 
 const MODEL_URL = '/models/rigged-figure/RiggedFigure.glb'
 
@@ -21,18 +26,67 @@ type StageState =
   | { status: 'error'; message: string }
 
 type PerformanceStats = { fps: number; frameMs: number; drawCalls: number; triangles: number }
+type AudioLevelRef = { current: number }
 
-/** Loads and renders the locally bundled, CC-BY-4.0 skinned glTF demonstration rig. */
-export default function ThreeAvatarStage() {
+type StageProps = {
+  audioLevel?: number
+  audioLevelRef?: AudioLevelRef
+  /** A same-origin, rights-approved local asset path; `.vrm` selects the VRM 1.0 runtime. */
+  modelUrl?: string
+  /** Exposes the loaded adapter to speech/phoneme producers and clears it on teardown. */
+  onFacialAdapterReady?: (adapter: FacialAnimationAdapter | null) => void
+  /** Optional runtime observer used by local browser acceptance harnesses. */
+  onVrmRuntimeReady?: (runtime: LoadedVrmAvatar | null) => void
+}
+
+function isWithinSubtree(object: import('three').Object3D, root: import('three').Object3D): boolean {
+  let current: import('three').Object3D | null = object
+  while (current) {
+    if (current === root) return true
+    current = current.parent
+  }
+  return false
+}
+
+function disposeRenderableResources(root: import('three').Object3D, skipSubtree?: import('three').Object3D | null): void {
+  root.traverse((object) => {
+    if (skipSubtree && isWithinSubtree(object, skipSubtree)) return
+    const mesh = object as import('three').Mesh
+    if (!mesh.isMesh) return
+    mesh.geometry.dispose()
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    for (const material of materials) {
+      for (const value of Object.values(material)) {
+        if (value && typeof value === 'object' && 'isTexture' in value && value.isTexture) {
+          (value as import('three').Texture).dispose()
+        }
+      }
+      material.dispose()
+    }
+  })
+}
+
+/** Renders the checked-in GLB or an explicitly supplied same-origin VRM 1.0 asset. */
+export default function ThreeAvatarStage({ audioLevel = 0, audioLevelRef, modelUrl = MODEL_URL, onFacialAdapterReady, onVrmRuntimeReady }: StageProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const runtimeRef = useRef<Runtime | null>(null)
   const speedRef = useRef(1)
-  const [stage, setStage] = useState<StageState>({ status: 'loading', message: 'Loading licensed GLB character and skeletal animation…' })
+  const [stage, setStage] = useState<StageState>({ status: 'loading', message: 'Loading humanoid 3D character and animation…' })
   const [clipNames, setClipNames] = useState<string[]>([])
   const [selectedClip, setSelectedClip] = useState(0)
   const [isPlaying, setIsPlaying] = useState(true)
   const [speed, setSpeed] = useState(1)
   const [stats, setStats] = useState<PerformanceStats>({ fps: 0, frameMs: 0, drawCalls: 0, triangles: 0 })
+  const [facialStatus, setFacialStatus] = useState('Inspecting the loaded character for facial expressions and visemes…')
+  const [assetAttribution, setAssetAttribution] = useState('Demo rig: Cesium “Rigged Figure” (2017), CC BY 4.0. This body-only test asset has no facial morph targets and is not the production avatar or a lip-sync asset.')
+  const propAudioLevelRef = useRef(audioLevel)
+  const externalAudioLevelRef = useRef(audioLevelRef)
+  const facialAdapterRef = useRef<FacialAnimationAdapter | null>(null)
+
+  useEffect(() => {
+    propAudioLevelRef.current = audioLevel
+    externalAudioLevelRef.current = audioLevelRef
+  }, [audioLevel, audioLevelRef])
 
   useEffect(() => {
     const host = hostRef.current
@@ -47,6 +101,7 @@ export default function ThreeAvatarStage() {
     let resizeHandler: (() => void) | null = null
     let scene: import('three').Scene | null = null
     let mixer: AnimationMixer | null = null
+    let activeVrmAvatar: import('@/lib/digital-human/vrm-runtime').LoadedVrmAvatar | null = null
     let previousFrame = 0
     let frames = 0
     let frameMs = 0
@@ -60,22 +115,18 @@ export default function ThreeAvatarStage() {
       if (resizeHandler) window.removeEventListener('resize', resizeHandler)
       controls?.dispose()
       mixer?.stopAllAction()
-      if (scene) {
-        scene.traverse((object) => {
-          const mesh = object as import('three').Mesh
-          if (!mesh.isMesh) return
-          mesh.geometry.dispose()
-          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-          for (const material of materials) {
-            for (const value of Object.values(material)) {
-              if (value && typeof value === 'object' && 'isTexture' in value && value.isTexture) {
-                (value as import('three').Texture).dispose()
-              }
-            }
-            material.dispose()
-          }
-        })
+      const activeFacialAdapter = facialAdapterRef.current
+      if (onFacialAdapterReady && activeFacialAdapter) onFacialAdapterReady(null)
+      if (onVrmRuntimeReady && activeVrmAvatar) onVrmRuntimeReady(null)
+      const vrmScene = activeVrmAvatar?.vrm.scene ?? null
+      if (activeVrmAvatar) {
+        activeVrmAvatar.dispose()
+        activeVrmAvatar = null
+      } else {
+        facialAdapterRef.current?.reset()
       }
+      facialAdapterRef.current = null
+      if (scene) disposeRenderableResources(scene, vrmScene)
       rendererInstance?.domElement.remove()
       rendererInstance?.dispose()
       rendererInstance?.forceContextLoss()
@@ -83,7 +134,7 @@ export default function ThreeAvatarStage() {
     }
 
     const init = async () => {
-      setStage({ status: 'loading', message: 'Loading licensed GLB character and skeletal animation…' })
+      setStage({ status: 'loading', message: 'Loading humanoid 3D character and animation…' })
       try {
         const [THREE, { GLTFLoader }, { OrbitControls }] = await Promise.all([
           import('three'),
@@ -102,7 +153,7 @@ export default function ThreeAvatarStage() {
         renderer.toneMappingExposure = 1.05
         renderer.shadowMap.enabled = true
         renderer.shadowMap.type = THREE.PCFSoftShadowMap
-        renderer.domElement.setAttribute('aria-label', 'Interactive three-dimensional licensed humanoid rig preview')
+        renderer.domElement.setAttribute('aria-label', 'Interactive three-dimensional humanoid character preview')
         renderer.domElement.dataset.testid = 'digital-human-canvas'
         // Keep React-owned loading/status nodes intact; imperative replacement makes React's
         // next commit try to remove nodes that Three.js already detached.
@@ -145,25 +196,39 @@ export default function ThreeAvatarStage() {
         floor.receiveShadow = true
         activeScene.add(floor)
 
-        const gltf = await new GLTFLoader().loadAsync(MODEL_URL)
+        const isVrmAsset = modelUrl.split(/[?#]/, 1)[0]?.toLowerCase().endsWith('.vrm') ?? false
+        let assetScene: import('three').Group
+        let animationClips: import('three').AnimationClip[]
+        if (isVrmAsset) {
+          const { loadVrmAvatar } = await import('@/lib/digital-human/vrm-runtime')
+          activeVrmAvatar = await loadVrmAvatar(modelUrl)
+          assetScene = activeVrmAvatar.vrm.scene
+          animationClips = activeVrmAvatar.gltf.animations
+        } else {
+          const gltf = await new GLTFLoader().loadAsync(modelUrl)
+          assetScene = gltf.scene
+          animationClips = gltf.animations
+        }
         if (disposed) {
-          gltf.scene.traverse((object) => {
-            const mesh = object as import('three').Mesh
-            if (mesh.isMesh) mesh.geometry.dispose()
-          })
+          if (activeVrmAvatar) {
+            activeVrmAvatar.dispose()
+            activeVrmAvatar = null
+          } else {
+            disposeRenderableResources(assetScene)
+          }
           return
         }
-        const bounds = new THREE.Box3().setFromObject(gltf.scene)
+        const bounds = new THREE.Box3().setFromObject(assetScene)
         const size = bounds.getSize(new THREE.Vector3())
         const center = bounds.getCenter(new THREE.Vector3())
-        if (!Number.isFinite(size.y) || size.y <= 0) throw new Error('The GLB has no measurable skinned character geometry.')
+        if (!Number.isFinite(size.y) || size.y <= 0) throw new Error('The selected character asset has no measurable humanoid geometry.')
         const scale = 2.05 / size.y
         const modelRoot = new THREE.Group()
         modelRoot.name = 'licensed-humanoid-model'
         modelRoot.scale.setScalar(scale)
         modelRoot.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale)
-        modelRoot.add(gltf.scene)
-        gltf.scene.traverse((object) => {
+        modelRoot.add(assetScene)
+        assetScene.traverse((object) => {
           const mesh = object as import('three').Mesh
           if (mesh.isMesh) {
             mesh.castShadow = true
@@ -173,10 +238,32 @@ export default function ThreeAvatarStage() {
         })
         activeScene.add(modelRoot)
 
-        const activeMixer = new THREE.AnimationMixer(gltf.scene)
+        let facialAdapter: FacialAnimationAdapter
+        if (activeVrmAvatar) {
+          facialAdapter = activeVrmAvatar.facialAdapter
+          const capabilities = facialAdapter.capabilities
+          const vrmMeta = activeVrmAvatar.vrm.meta
+          const modelName = vrmMeta.metaVersion === '1' ? vrmMeta.name : (vrmMeta.title ?? 'Untitled VRM')
+          const authors = vrmMeta.metaVersion === '1' ? vrmMeta.authors.join(', ') : (vrmMeta.author ?? 'unspecified')
+          const licenseUrl = vrmMeta.metaVersion === '1' ? vrmMeta.licenseUrl : (vrmMeta.otherLicenseUrl ?? 'unspecified')
+          const missing = capabilities.missingForRequiredProfile.join(', ') || 'none'
+          setFacialStatus(`VRM 1.0 runtime loaded: ${activeVrmAvatar.humanoidInspection.length} humanoid bone mappings; ${activeVrmAvatar.morphInspection.morphTargetCount} unique morph target name(s) across ${activeVrmAvatar.morphInspection.morphTargetSlotCount} mesh slots; ${capabilities.visemes.length}/15 bound viseme expressions; missing: ${missing}. Structural inventory is not visual-quality or rights approval.`)
+          setAssetAttribution(`VRM: ${modelName} · Author(s): ${authors} · Embedded license URL: ${licenseUrl}. Confirm rights before redistribution or production use.`)
+        } else {
+          facialAdapter = createMorphTargetFacialAnimationAdapter(assetScene)
+          setFacialStatus(facialAdapter.capabilities.supported
+            ? `Audio-envelope animation enabled: ${facialAdapter.capabilities.targetCount} compatible mouth/viseme target(s). Provider phoneme alignment is not claimed.`
+            : 'This bundled GLB has no compatible mouth/viseme morph targets; facial speech animation is unsupported for this rig.')
+          setAssetAttribution('Demo rig: Cesium “Rigged Figure” (2017), CC BY 4.0. This body-only test asset has no facial morph targets and is not the production avatar or a lip-sync asset.')
+        }
+        facialAdapterRef.current = facialAdapter
+        onFacialAdapterReady?.(facialAdapter)
+        if (activeVrmAvatar) onVrmRuntimeReady?.(activeVrmAvatar)
+
+        const activeMixer = new THREE.AnimationMixer(assetScene)
         mixer = activeMixer
-        const actions = gltf.animations.map((clip) => activeMixer.clipAction(clip))
-        const animationNames = gltf.animations.map((clip, index) => clip.name || `Skeletal clip ${index + 1}`)
+        const actions = animationClips.map((clip) => activeMixer.clipAction(clip))
+        const animationNames = animationClips.map((clip, index) => clip.name || `Skeletal clip ${index + 1}`)
         const play = (index: number) => {
           actions.forEach((action, actionIndex) => {
             if (actionIndex !== index) action.fadeOut(0.16)
@@ -211,6 +298,12 @@ export default function ThreeAvatarStage() {
           const start = performance.now()
           const delta = Math.min(clock.getDelta(), 0.1)
           activeMixer.update(delta)
+          if (facialAdapterRef.current) {
+            const level = externalAudioLevelRef.current?.current ?? propAudioLevelRef.current
+            facialAdapterRef.current.applyAudioEnvelope(level, delta)
+          }
+          if (activeVrmAvatar) activeVrmAvatar.update(delta)
+          else facialAdapterRef.current?.update(delta * 1000)
           orbit.update()
           renderer.render(activeScene, camera)
           frameMs += performance.now() - start
@@ -246,9 +339,11 @@ export default function ThreeAvatarStage() {
         setIsPlaying(actions.length > 0)
         setStage({
           status: 'ready',
-          message: actions.length > 0
-            ? `Character loaded. ${actions.length} source skeletal ${actions.length === 1 ? 'clip' : 'clips'} available.`
-            : 'Character loaded; this asset contains no skeletal animation clips.',
+          message: activeVrmAvatar
+            ? `VRM 1.0 character loaded; ${activeVrmAvatar.humanoidInspection.length} humanoid mappings and ${activeVrmAvatar.morphInspection.morphTargetCount} unique morph target names inventoried. This is a local-only test asset.`
+            : actions.length > 0
+              ? `Character loaded. ${actions.length} source skeletal ${actions.length === 1 ? 'clip' : 'clips'} available.`
+              : 'Character loaded; this asset contains no skeletal animation clips.',
         })
       } catch (error) {
         if (disposed) return
@@ -260,7 +355,7 @@ export default function ThreeAvatarStage() {
 
     void init()
     return cleanup
-  }, [])
+  }, [modelUrl, onFacialAdapterReady, onVrmRuntimeReady])
 
   const playSelected = () => {
     runtimeRef.current?.play(selectedClip)
@@ -278,7 +373,7 @@ export default function ThreeAvatarStage() {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">Live 3D rig preview</h2>
-          <p className="text-xs text-slate-500">Three.js · GLB skinning · AnimationMixer · orbit controls</p>
+          <p className="text-xs text-slate-500">Three.js · GLB / VRM 1.0 · skeletal animation · facial adapter · orbit controls</p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${stage.status === 'ready' ? 'bg-emerald-50 text-emerald-700' : stage.status === 'error' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`} role="status" data-testid="avatar-stage-status">
           {stage.status === 'ready' ? 'Renderer ready' : stage.status === 'error' ? 'Renderer error' : 'Loading model'}
@@ -291,9 +386,10 @@ export default function ThreeAvatarStage() {
           </div>
         )}
         {stage.status === 'ready' && clipNames.length === 0 && (
-          <div className="absolute bottom-3 left-3 rounded bg-black/60 px-3 py-2 text-xs text-amber-100">No animation clips are present in this GLB.</div>
+          <div className="absolute bottom-3 left-3 rounded bg-black/60 px-3 py-2 text-xs text-amber-100">No skeletal animation clips are present in this character asset.</div>
         )}
       </div>
+      <p className="border-t border-slate-100 px-4 py-2 text-[11px] leading-5 text-slate-600" role="status" data-testid="avatar-facial-status">{facialStatus}</p>
       <div className="grid gap-3 border-t border-slate-200 p-4 md:grid-cols-[1fr_auto_auto] md:items-center">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="avatar-animation-clip" className="text-xs font-medium text-slate-600">Source animation</label>
@@ -310,7 +406,7 @@ export default function ThreeAvatarStage() {
         </label>
         <p className="text-xs tabular-nums text-slate-500" aria-label="Renderer performance" data-testid="avatar-performance">{stats.fps} FPS · {stats.frameMs} ms/frame · {stats.drawCalls} draws · {stats.triangles.toLocaleString()} triangles</p>
       </div>
-      <p className="border-t border-slate-100 px-4 py-2 text-[11px] leading-5 text-slate-500">Demo rig: Cesium “Rigged Figure” (2017), CC BY 4.0. Attribution and license are bundled with the model. This test asset has one source animation and no facial morph targets; it is not the production avatar or a lip-sync asset.</p>
+      <p className="border-t border-slate-100 px-4 py-2 text-[11px] leading-5 text-slate-500" data-testid="avatar-asset-attribution">{assetAttribution}</p>
     </section>
   )
 }

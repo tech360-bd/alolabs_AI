@@ -74,6 +74,13 @@ describe('tenant-scoped Digital Human ASR upload route', () => {
     expect(upload).not.toHaveBeenCalled()
   })
 
+  it('passes mixed Bangla-English language selection to the tenant-scoped ASR provider', async () => {
+    const response = await POST(requestWithAudio('bn-en'))
+    expect(response.status).toBe(200)
+    expect(runAsrJob).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'company-1', language: 'bn-en', enableTimestamps: true }))
+    expect(remove).toHaveBeenCalledWith('digital-human-transient/audio/capture.webm')
+  })
+
   it('rejects unsupported media types before temporary storage', async () => {
     const response = await POST(requestWithAudio('bn-BD', 'text/plain'))
     expect(response.status).toBe(415)

@@ -261,6 +261,19 @@ export function parseOpenAIChatRequest(body: OpenAIChatPayload): AIRequest {
   };
 }
 
+type OpenAIFinishReason = 'stop' | 'length' | 'tool_calls' | 'content_filter'
+
+function openAIFinishReason(
+  reason: AIResponse['finishReason'] | AIStreamChunk['finishReason'],
+  hasToolCalls = false,
+): OpenAIFinishReason | null {
+  if (hasToolCalls || reason === 'tool-calls') return 'tool_calls'
+  if (reason === 'content-filter') return 'content_filter'
+  if (reason === 'length') return 'length'
+  if (reason === 'stop') return 'stop'
+  return null
+}
+
 export function formatOpenAIChatResponse(response: AIResponse, provider?: string) {
   return {
     id: `chatcmpl-${response.id || randomUUID()}`,
@@ -275,7 +288,7 @@ export function formatOpenAIChatResponse(response: AIResponse, provider?: string
           content: response.content || null,
           ...(response.toolCalls?.length ? { tool_calls: response.toolCalls } : {}),
         },
-        finish_reason: response.finishReason === 'tool-calls' ? 'tool_calls' : response.finishReason,
+        finish_reason: openAIFinishReason(response.finishReason, Boolean(response.toolCalls?.length)) ?? 'stop',
       },
     ],
     usage: {
@@ -285,6 +298,50 @@ export function formatOpenAIChatResponse(response: AIResponse, provider?: string
     },
     ...(provider ? { alo_provider: provider } : {}),
   };
+}
+
+/**
+ * Format a completed response as a valid OpenAI Chat Completions SSE stream.
+ * Used when tools are present: the normalized provider stream abstraction does
+ * not guarantee tool-call delta support, so the gateway buffers that completion
+ * and emits the complete tool-call payload rather than silently dropping it.
+ */
+export function formatOpenAIChatSseResponse(response: AIResponse, provider?: string): string {
+  const id = `chatcmpl-${response.id || randomUUID()}`;
+  const created = Math.floor(Date.now() / 1000);
+  const common = {
+    id,
+    object: 'chat.completion.chunk',
+    created,
+    model: response.model,
+    ...(provider ? { alo_provider: provider } : {}),
+  };
+  const delta: Record<string, unknown> = { role: 'assistant' };
+  if (response.content) delta.content = response.content;
+  if (response.toolCalls?.length) {
+    delta.tool_calls = response.toolCalls.map((call, index) => ({
+      index,
+      id: call.id,
+      type: 'function',
+      function: { name: call.function.name, arguments: call.function.arguments },
+    }));
+  }
+  const finishReason = openAIFinishReason(response.finishReason, Boolean(response.toolCalls?.length)) ?? 'stop';
+  const usage = {
+    prompt_tokens: response.usage.promptTokens,
+    completion_tokens: response.usage.completionTokens,
+    total_tokens: response.usage.totalTokens,
+  };
+  const encode = (choice: Record<string, unknown>, includeUsage = false) => `data: ${JSON.stringify({
+    ...common,
+    choices: [choice],
+    ...(includeUsage ? { usage } : {}),
+  })}\n\n`;
+  return [
+    encode({ index: 0, delta, finish_reason: null }),
+    encode({ index: 0, delta: {}, finish_reason: finishReason }, true),
+    'data: [DONE]\n\n',
+  ].join('');
 }
 
 export interface OpenAIResponsesPayload {
@@ -543,7 +600,7 @@ export function formatOpenAISseChunk(chunk: AIStreamChunk): string {
       {
         index: 0,
         delta: chunk.content ? { content: chunk.content } : {},
-        finish_reason: chunk.finishReason ?? null,
+        finish_reason: openAIFinishReason(chunk.finishReason, Boolean(chunk.toolCalls?.length)),
       },
     ],
   })}\n\n`;

@@ -68,6 +68,23 @@ export function KeysView() {
     }
   };
 
+  const createClineKey = async () => {
+    if (busy) return;
+    setBusy(true);
+    const result = await platformApi.createKey({
+      name: 'Cline IDE',
+      scopes: ['ai:chat', 'models:read'],
+      ...(expiresInDays ? { expiresInDays: Number(expiresInDays) } : {}),
+    });
+    setBusy(false);
+    if (result.ok) {
+      setRevealed({ plaintext: result.data.plaintext, label: result.data.key.name });
+      await refresh();
+    } else {
+      setError(result.message);
+    }
+  };
+
   const revoke = async (keyId: string) => {
     const result = await platformApi.revokeKey(keyId);
     if (result.ok) await refresh();
@@ -204,6 +221,23 @@ export function KeysView() {
             })}
           </div>
         </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-3">
+          <div>
+            <div className="text-xs font-semibold text-slate-200">Cline · OpenAI-compatible gateway</div>
+            <p className="mt-0.5 text-[10px] text-slate-500">
+              Creates one workspace-wide key with only <code>ai:chat</code> and <code>models:read</code>.
+              Expiry above is applied. Company AI routing does not support project-scoped keys.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void createClineKey()}
+            disabled={busy}
+            className="rounded border border-cyan-700 px-3 py-1.5 text-xs font-semibold text-cyan-300 disabled:opacity-50"
+          >
+            {busy ? 'Creating…' : 'Create Cline key'}
+          </button>
+        </div>
       </section>
 
       {/* List */}
@@ -285,6 +319,21 @@ export function KeysView() {
   -H "content-type: application/json" \\
   -d '{"messages":[{"role":"user","content":"Hello"}]}'`}
         </pre>
+      </section>
+
+      <section className="rounded-lg border border-cyan-900/70 bg-cyan-950/20 p-3 text-[11px] text-slate-300">
+        <div className="font-semibold text-cyan-200">Configure Cline with the ALO Labs gateway</div>
+        <ol className="mt-2 list-inside list-decimal space-y-1 text-slate-400">
+          <li>In Cline, choose <strong className="text-slate-200">OpenAI Compatible</strong>.</li>
+          <li>Set Base URL to <code className="break-all text-cyan-200">https://&lt;your-ALO-host&gt;/api/v1/gateway/openai/v1</code>.</li>
+          <li>Paste the one-time-revealed ALO key and select a model returned by <code>GET /models</code>.</li>
+        </ol>
+        <p className="mt-2 text-[10px] text-slate-500">
+          The key needs <code>ai:chat</code> and <code>models:read</code>. The gateway key is not a provider key:
+          model discovery and every completion are rechecked against the selected company’s configured providers,
+          model permissions, external-processing approvals, budgets and rate limits. Unapproved or unconfigured
+          services are not unlocked by minting this key.
+        </p>
       </section>
     </div>
   );

@@ -27,7 +27,7 @@ import { applyGuardedRedaction } from './protocol-gateway';
 import { isProviderAvailable } from './free-tier-quota-tracker';
 import { AIGateway } from '@/lib/ai-gateway/gateway';
 import type { AIGatewayRequest } from '@/lib/ai-gateway/types';
-import { CompanyAIError, type CompanyAIActor } from '@/lib/multi-tenant-ai/service';
+import { CompanyAIError, listAuthorizedCompanyChatModels, type CompanyAIActor } from '@/lib/multi-tenant-ai/service';
 import type { ModelRoutingProfile } from '@/lib/multi-tenant-ai/policy';
 import { isTrustedLocalInferenceEndpoint } from '@/lib/ai-provider-catalog';
 import { assertSafeExternalUrl } from '@/lib/security/ssrf';
@@ -372,6 +372,44 @@ function resolveCommandRoutingProfile(
   return 'free_general';
 }
 
+export async function listCommandRouterChatModels(actor: CompanyAIActor): Promise<Array<{
+  id: string
+  provider: string
+  isLocal: boolean
+  capabilities: string[]
+  contextLength: number
+}>> {
+  const config = await getCommandRouterConfig()
+  const profile = resolveCommandRoutingProfile(
+    config.strategy,
+    config.privacyMode,
+    ['chat'],
+    isFreeOnlyMode(),
+  )
+  const [plan, authorizedModels] = await Promise.all([
+    planCommandRoute({
+      companyId: actor.companyId,
+      requiredCapabilities: ['chat'],
+      strategy: config.strategy,
+      privacyMode: config.privacyMode,
+    }),
+    listAuthorizedCompanyChatModels(actor, profile),
+  ])
+  const authorizedIds = new Set(authorizedModels.map((model) => model.modelId))
+  const seen = new Set<string>()
+  return plan.candidates.flatMap((candidate) => {
+    if (!candidate.eligible || !authorizedIds.has(candidate.model) || seen.has(candidate.model)) return []
+    seen.add(candidate.model)
+    return [{
+      id: candidate.model,
+      provider: candidate.provider,
+      isLocal: candidate.isLocal,
+      capabilities: candidate.capabilities,
+      contextLength: candidate.contextLength,
+    }]
+  })
+}
+
 function mapCapsToTaskType(caps: ExtendedCapability[], profile: ModelRoutingProfile): AIGatewayRequest['taskType'] {
   if (profile === 'local_fast') return 'fast';
   if (caps.includes('coding')) return 'coding';
@@ -444,10 +482,19 @@ async function prepareGatewayDispatch(params: {
     );
 
     const requested = params.request.model?.trim() ?? '';
-    const exactMatchInPlan =
+    const exactMatchInPlan = Boolean(
       requested &&
       requested !== 'auto' &&
-      plan.candidates.some((c) => c.eligible && c.model === requested);
+      plan.candidates.some((c) => c.eligible && c.model === requested),
+    );
+    if (requested && requested !== 'auto' && !exactMatchInPlan) {
+      throw new CompanyAIError(
+        'The requested model is not currently available to this company.',
+        400,
+        'MODEL_NOT_AVAILABLE',
+        params.requestId,
+      );
+    }
     const resolvedModel =
       plan.strategy === 'manual'
         ? requested

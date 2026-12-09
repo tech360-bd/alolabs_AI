@@ -100,14 +100,34 @@ function sweep(now: number) {
   for (const [k, v] of failures) if (v.expires <= now) failures.delete(k);
 }
 
-export async function checkLimit(key: string, limit = DEFAULT_MAX_REQUESTS, windowMs = DEFAULT_WINDOW_MS): Promise<RateLimitResult> {
+export class SharedRateLimitUnavailableError extends Error {
+  constructor() {
+    super('A shared rate-limit store is required for this request.');
+    this.name = 'SharedRateLimitUnavailableError';
+  }
+}
+
+export interface CheckLimitOptions {
+  /** Refuse the process-local fallback when a limit must be consistent across replicas. */
+  requireShared?: boolean;
+}
+
+export async function checkLimit(
+  key: string,
+  limit = DEFAULT_MAX_REQUESTS,
+  windowMs = DEFAULT_WINDOW_MS,
+  options: CheckLimitOptions = {},
+): Promise<RateLimitResult> {
   const now = Date.now();
   const safeWindowMs = Math.max(1, windowMs);
   if (limit <= 0) {
     return { allowed: false, remaining: 0, resetAt: now + safeWindowMs, limit };
   }
   const shared = await evalLimitScript(SLIDING, `${KEY_PREFIX}window:v2:${key}`, now, safeWindowMs, limit);
-  if (shared) return { allowed: shared[0] === 1, remaining: shared[1], resetAt: shared[2], limit };
+  if (shared && shared.length >= 3) {
+    return { allowed: shared[0] === 1, remaining: shared[1], resetAt: shared[2], limit };
+  }
+  if (options.requireShared) throw new SharedRateLimitUnavailableError();
   sweep(now);
   const timestamps = (windows.get(key)?.timestamps ?? []).filter(t => t > now - safeWindowMs);
   const allowed = timestamps.length < limit;

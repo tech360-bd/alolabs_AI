@@ -2,7 +2,8 @@ import { SiteFooter } from '@/components/site/chrome'
 import { SiteHeader } from '@/components/site/site-header'
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
-import { isSelfChromePage } from '@/lib/access/surfaces'
+import { isInternalPagePath, isSelfChromePage } from '@/lib/access/surfaces'
+import { VisitorAssistantWidget } from '@/components/agentos/visitor-assistant-widget'
 import { BRAND, publicBrandStyle, publicSiteIcons } from '@/lib/brand/public'
 import '../public-design.css'
 // The dark marketing stylesheet. Loaded here so the pages that use its
@@ -33,20 +34,27 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
   // referer-independent default of "show the chrome" if it is absent.
   const pathname = requestHeaders.get('x-alo-request-path') ?? ''
   const selfChromed = pathname.length > 0 && isSelfChromePage(pathname)
+  const showAssistant = process.env.PUBLIC_SITE_ASSISTANT_ENABLED === 'true' && !isInternalPagePath(pathname)
 
   if (selfChromed) {
     return (
-      <div className="public-site" style={publicBrandStyle}>
-        <main id="site-main">{children}</main>
-      </div>
+      <>
+        <div className="public-site" style={publicBrandStyle}>
+          <main id="site-main">{children}</main>
+        </div>
+        {showAssistant && <VisitorAssistantWidget />}
+      </>
     )
   }
 
   return (
-    <div className="public-site" style={publicBrandStyle}>
-      <SiteHeader />
-      <main id="site-main">{children}</main>
-      <SiteFooter />
-    </div>
+    <>
+      <div className="public-site" style={publicBrandStyle}>
+        <SiteHeader />
+        <main id="site-main">{children}</main>
+        <SiteFooter />
+      </div>
+      {showAssistant && <VisitorAssistantWidget />}
+    </>
   )
 }

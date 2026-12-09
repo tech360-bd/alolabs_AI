@@ -10,7 +10,7 @@ export const avatarSessionIdSchema = z.string().min(1).max(128).regex(SAFE_ID).r
 const identifierSchema = z.string().min(1).max(128).regex(SAFE_ID)
 const sequenceSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 
-export const AVATAR_EMOTIONS = ['neutral', 'happy', 'sad', 'confident', 'thinking', 'excited', 'caring', 'serious'] as const
+export const AVATAR_EMOTIONS = ['neutral', 'happy', 'sad', 'angry', 'relaxed', 'surprised', 'confident', 'thinking', 'excited', 'caring', 'serious'] as const
 export const AVATAR_BODY_STATES = [
   'idle', 'standing', 'sitting', 'walking', 'turning', 'greeting', 'speaking', 'listening', 'thinking', 'laughing', 'celebrating', 'resting',
 ] as const

@@ -53,7 +53,10 @@ export const POST = platformRoute(
   async ({ principal, body, requestId, workspaceId }) => {
     // ── Resolve the project (tenancy already enforced by the wrapper for
     //    `projectScoped`, but here projectId is optional, so check explicitly).
-    const projectId = body.projectId ?? null;
+    if (principal.projectId && body.projectId && body.projectId !== principal.projectId) {
+      throw new PlatformError(404, 'not_found', 'Project not found');
+    }
+    const projectId = principal.projectId ?? body.projectId ?? null;
     if (projectId) {
       const project = await db.aiProject.findFirst({
         where: { id: projectId, workspaceId },

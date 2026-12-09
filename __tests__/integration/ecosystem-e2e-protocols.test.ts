@@ -31,6 +31,7 @@ let mcpUrl = '';
 let livekitUrl = '';
 
 let companyId = '';
+let workspaceId = '';
 let userId = '';
 let apiKey = '';
 let apiKeyTenantB = '';
@@ -272,6 +273,7 @@ beforeAll(async () => {
   const ws = await real.db.aiWorkspace.create({
     data: { name: 'E2E Gateway WS', slug: 'e2e-gateway-ws', ownerId: userId, companyId, status: 'active' },
   });
+  workspaceId = ws.id;
   const minted = mintApiKey();
   apiKey = minted.plaintext;
   await real.db.aiApiKey.create({
@@ -281,7 +283,7 @@ beforeAll(async () => {
       keyHash: minted.keyHash,
       keyPrefix: minted.keyPrefix,
       keySuffix: minted.keySuffix,
-      scopes: JSON.stringify(['ai:chat']),
+      scopes: JSON.stringify(['ai:chat', 'models:read']),
       isActive: true,
       createdBy: userId,
       rateLimit: 120,
@@ -324,7 +326,7 @@ beforeAll(async () => {
       keyHash: mintedB.keyHash,
       keyPrefix: mintedB.keyPrefix,
       keySuffix: mintedB.keySuffix,
-      scopes: JSON.stringify(['ai:chat']),
+      scopes: JSON.stringify(['ai:chat', 'models:read']),
       isActive: true,
       createdBy: userB.id,
       rateLimit: 120,
@@ -363,6 +365,61 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
     const openaiChat = await import('@/app/api/v1/gateway/openai/v1/chat/completions/route');
     const openaiResp = await import('@/app/api/v1/gateway/openai/v1/responses/route');
     const gemini = await import('@/app/api/v1/gateway/gemini/v1beta/models/[model]/generateContent/route');
+    const openaiModels = await import('@/app/api/v1/gateway/openai/v1/models/route');
+    const modelListResponse = await openaiModels.GET(new NextRequest('http://localhost/api/v1/gateway/openai/v1/models', {
+      headers: { authorization: `Bearer ${apiKey}` },
+    }));
+    expect(modelListResponse.status).toBe(200);
+    const modelList = await modelListResponse.json() as { data: Array<{ id: string }> };
+    const discoveredModelId = modelList.data.find((model) => model.id === 'qwen2.5-coder:7b')?.id;
+    if (!discoveredModelId) throw new Error('The tenant-authorized local model was not returned by GET /models');
+    expect(discoveredModelId).toBe('qwen2.5-coder:7b');
+
+    const { mintApiKey } = await import('@/lib/platform/principal');
+    const project = await real.db.aiProject.create({
+      data: { workspaceId, name: 'Gateway isolation project', slug: 'gateway-isolation-project', createdBy: userId },
+    });
+    const otherProject = await real.db.aiProject.create({
+      data: { workspaceId, name: 'Other gateway project', slug: 'other-gateway-project', createdBy: userId },
+    });
+    const projectKeyMaterial = mintApiKey();
+    await real.db.aiApiKey.create({
+      data: {
+        workspaceId: project.workspaceId,
+        projectId: project.id,
+        name: 'Project-scoped gateway key',
+        keyHash: projectKeyMaterial.keyHash,
+        keyPrefix: projectKeyMaterial.keyPrefix,
+        keySuffix: projectKeyMaterial.keySuffix,
+        scopes: JSON.stringify(['ai:chat', 'models:read']),
+        createdBy: userId,
+        rateLimit: 120,
+      },
+    });
+    const projectHeaders = { authorization: `Bearer ${projectKeyMaterial.plaintext}`, 'content-type': 'application/json' };
+    expect((await openaiModels.GET(new NextRequest('http://localhost/api/v1/gateway/openai/v1/models', { headers: projectHeaders }))).status).toBe(403);
+    expect((await openaiChat.POST(new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
+      method: 'POST', headers: projectHeaders,
+      body: JSON.stringify({ model: discoveredModelId, messages: [{ role: 'user', content: 'must be blocked' }] }),
+    }))).status).toBe(403);
+    expect((await openaiResp.POST(new NextRequest('http://localhost/api/v1/gateway/openai/v1/responses', {
+      method: 'POST', headers: projectHeaders,
+      body: JSON.stringify({ model: discoveredModelId, input: 'must be blocked' }),
+    }))).status).toBe(403);
+    expect((await anthropic.POST(new NextRequest('http://localhost/api/v1/gateway/anthropic/v1/messages', {
+      method: 'POST', headers: projectHeaders,
+      body: JSON.stringify({ model: discoveredModelId, messages: [{ role: 'user', content: 'must be blocked' }] }),
+    }))).status).toBe(403);
+    expect((await gemini.POST(new NextRequest(`http://localhost/api/v1/gateway/gemini/v1beta/models/${encodeURIComponent(discoveredModelId)}/generateContent`, {
+      method: 'POST', headers: { ...projectHeaders, 'x-goog-api-key': projectKeyMaterial.plaintext },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'must be blocked' }] }] }),
+    }))).status).toBe(403);
+    const platformChat = await import('@/app/api/v1/platform/chat/route');
+    const crossProjectChat = await platformChat.POST(new NextRequest('http://localhost/api/v1/platform/chat', {
+      method: 'POST', headers: projectHeaders,
+      body: JSON.stringify({ projectId: otherProject.id, messages: [{ role: 'user', content: 'must be blocked' }] }),
+    }));
+    expect(crossProjectChat.status).toBe(404);
 
     // 1. Anthropic Messages non-streaming
     const antRes = await anthropic.POST(
@@ -370,7 +427,7 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': apiKey },
         body: JSON.stringify({
-          model: 'claude-sonnet-4-5',
+          model: discoveredModelId,
           system: 'System check',
           messages: [{ role: 'user', content: 'AnthropicHello' }],
           max_tokens: 128,
@@ -386,7 +443,7 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
       new NextRequest('http://localhost/api/v1/gateway/anthropic/v1/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': apiKey },
-        body: JSON.stringify({ model: 'claude-sonnet-4-5', messages: [{ role: 'user', content: 'AnthropicStream' }], max_tokens: 128, stream: true }),
+        body: JSON.stringify({ model: discoveredModelId, messages: [{ role: 'user', content: 'AnthropicStream' }], max_tokens: 128, stream: true }),
       }),
     );
     expect(antStreamRes.status).toBe(200);
@@ -401,7 +458,7 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({
-          model: 'gpt-4o',
+          model: discoveredModelId,
           messages: [{ role: 'user', content: 'StreamPlease' }],
           stream: true,
         }),
@@ -420,7 +477,7 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
       new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model: 'gpt-4o', messages: [{ role: 'user', content: message }] }),
+        body: JSON.stringify({ model: discoveredModelId, messages: [{ role: 'user', content: message }] }),
       }),
     );
 
@@ -464,25 +521,25 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
       new NextRequest('http://localhost/api/v1/gateway/openai/v1/chat/completions', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model: 'gpt-4o', messages: [{ role: 'user', content: 'CancelStream' }], stream: true }),
+        body: JSON.stringify({ model: discoveredModelId, messages: [{ role: 'user', content: 'CancelStream' }], stream: true }),
       }),
     ));
     await assertProviderAbort('OpenAI Responses', () => openaiResp.POST(
       new NextRequest('http://localhost/api/v1/gateway/openai/v1/responses', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model: 'o3-mini', input: 'CancelStream', stream: true }),
+        body: JSON.stringify({ model: discoveredModelId, input: 'CancelStream', stream: true }),
       }),
     ));
     await assertProviderAbort('Anthropic Messages', () => anthropic.POST(
       new NextRequest('http://localhost/api/v1/gateway/anthropic/v1/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': apiKey },
-        body: JSON.stringify({ model: 'claude-sonnet-4-5', messages: [{ role: 'user', content: 'CancelStream' }], max_tokens: 128, stream: true }),
+        body: JSON.stringify({ model: discoveredModelId, messages: [{ role: 'user', content: 'CancelStream' }], max_tokens: 128, stream: true }),
       }),
     ));
     await assertProviderAbort('Gemini SSE', () => gemini.POST(
-      new NextRequest('http://localhost/api/v1/gateway/gemini/v1beta/models/gemini-2.5-flash/generateContent?alt=sse', {
+      new NextRequest(`http://localhost/api/v1/gateway/gemini/v1beta/models/${encodeURIComponent(discoveredModelId)}/generateContent?alt=sse`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'CancelStream' }] }] }),
@@ -619,7 +676,7 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
       new NextRequest('http://localhost/api/v1/gateway/openai/v1/responses', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model: 'o3-mini', input: 'RespHello' }),
+        body: JSON.stringify({ model: discoveredModelId, input: 'RespHello' }),
       }),
     );
     expect(respOk.status).toBe(200);
@@ -631,7 +688,7 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
       new NextRequest('http://localhost/api/v1/gateway/openai/v1/responses', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model: 'o3-mini', input: 'RespStream', stream: true }),
+        body: JSON.stringify({ model: discoveredModelId, input: 'RespStream', stream: true }),
       }),
     );
     expect(respStreamRes.status).toBe(200);
@@ -651,7 +708,7 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
 
     // 4. Gemini GenerateContent via x-goog-api-key
     const gemRes = await gemini.POST(
-      new NextRequest('http://localhost/api/v1/gateway/gemini/v1beta/models/gemini-2.5-flash/generateContent', {
+      new NextRequest(`http://localhost/api/v1/gateway/gemini/v1beta/models/${encodeURIComponent(discoveredModelId)}/generateContent`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
@@ -664,7 +721,7 @@ describe('Part B–D: All 4 Multi-Protocol Gateways through AIGateway & executeC
     expect(gemJson.candidates[0].content.parts[0].text).toContain('InferenceOK:GeminiHello');
 
     const gemStreamRes = await gemini.POST(
-      new NextRequest('http://localhost/api/v1/gateway/gemini/v1beta/models/gemini-2.5-flash/generateContent?alt=sse', {
+      new NextRequest(`http://localhost/api/v1/gateway/gemini/v1beta/models/${encodeURIComponent(discoveredModelId)}/generateContent?alt=sse`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'GeminiStream' }] }] }),

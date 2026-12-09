@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   AVATAR_BODY_STATES,
+  AVATAR_EMOTIONS,
   AVATAR_GESTURES,
   AVATAR_MOTION_IDS,
   AvatarEventSchema,
@@ -35,6 +36,19 @@ describe('Digital Human avatar event contract', () => {
     expect(resolveBodyMotion(event.body)).toEqual({
       state: 'greeting', clipId: 'wave_right', loop: false, rootMotion: false, transitionMs: 300,
     })
+  })
+
+  it('accepts all native VRM 1.0 emotion labels through the existing command contract', () => {
+    for (const [sequence, label] of AVATAR_EMOTIONS.entries()) {
+      const event = AvatarEventSchema.parse({
+        ...base,
+        sequence: sequence + 1,
+        kind: 'command',
+        emotion: { label, intensity: 0.75 },
+      })
+      expect(event.kind).toBe('command')
+    }
+    expect(AVATAR_EMOTIONS).toEqual(['neutral', 'happy', 'sad', 'angry', 'relaxed', 'surprised', 'confident', 'thinking', 'excited', 'caring', 'serious'])
   })
 
   it('accepts English speech and the built-in stand/walk/sit/turn states', () => {
@@ -77,7 +91,10 @@ describe('Digital Human avatar event contract', () => {
     const schema = JSON.parse(readFileSync(schemaPath, 'utf8')) as {
       $schema: string
       oneOf: Array<{ properties: Record<string, { enum?: string[]; const?: string; allOf?: Array<{ not?: { pattern?: string } }> }> }>
-      $defs: { body: { properties: Record<string, { enum?: string[] }> } }
+      $defs: {
+        body: { properties: Record<string, { enum?: string[] }> }
+        emotion: { properties: Record<string, { enum?: string[] }> }
+      }
     }
     expect(schema.$schema).toBe('https://json-schema.org/draft/2020-12/schema')
     expect(schema.oneOf.map((event) => event.properties.kind.const).sort()).toEqual(['cancel', 'command', 'error'])
@@ -85,6 +102,7 @@ describe('Digital Human avatar event contract', () => {
     expect(schema.$defs.body.properties.state.enum).toEqual([...AVATAR_BODY_STATES])
     expect(schema.$defs.body.properties.gesture.enum).toEqual([...AVATAR_GESTURES])
     expect(schema.$defs.body.properties.motionId.enum).toEqual([...AVATAR_MOTION_IDS])
+    expect(schema.$defs.emotion.properties.label.enum).toEqual([...AVATAR_EMOTIONS])
   })
 })
 
