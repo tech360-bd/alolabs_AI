@@ -27,6 +27,44 @@ const WORKER_ID = `agentos-${process.pid}-${Math.random().toString(36).slice(2, 
 let started = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 
+/**
+ * Last governance-pause reason we logged, so the worker reports a *change* in
+ * dispatch posture instead of repeating itself every poll.
+ *
+ * Two things made production undiagnosable: this short-circuit logged nothing
+ * at all, and health endpoints exposed neither worker liveness nor the reason
+ * for the pause. Logging on transition keeps operators informed while leaving
+ * the 3-second poll loop silent.
+ */
+let lastGovernancePauseReason: string | null = null;
+
+function logGovernancePause(
+  source: string,
+  globalStop: boolean,
+  queuesStopped: boolean,
+): void {
+  const reason = source === 'unavailable'
+    ? 'governance state unreadable'
+    : globalStop
+      ? 'global emergency stop engaged'
+      : 'queues stopped by governance';
+  if (reason === lastGovernancePauseReason) return;
+  lastGovernancePauseReason = reason;
+  // Unreadable governance is an incident, not routine: the worker refuses to
+  // dispatch because it cannot prove the system is not under a stop.
+  const log = source === 'unavailable' ? console.error : console.warn;
+  log(
+    `[AgentOS worker] dispatch paused: ${reason}. `
+    + 'No jobs will be claimed until this clears. See /api/health/deep for worker state.',
+  );
+}
+
+function clearGovernancePause(): void {
+  if (lastGovernancePauseReason === null) return;
+  lastGovernancePauseReason = null;
+  console.log('[AgentOS worker] dispatch resumed: governance no longer blocking.');
+}
+
 type DbClient = typeof import('@/lib/db')['db'];
 
 async function recoverStaleJobs(
@@ -112,7 +150,15 @@ function startWorker(): void {
         // provider sync. `processQueue` is gated as well; this keeps the
         // maintenance work from running during an incident.
         const emergency = await loadGovernanceState();
-        if (emergency.source === 'unavailable' || emergency.globalStop || emergency.queuesStopped) return;
+        if (emergency.source === 'unavailable' || emergency.globalStop || emergency.queuesStopped) {
+          // This used to return silently. A worker that no-ops forever with no
+          // log is indistinguishable from a healthy idle system — production ran
+          // with 2,004 seeded agents and zero executions behind exactly that
+          // blind spot. Log on transition only, never once per 3s poll.
+          logGovernancePause(emergency.source, emergency.globalStop, emergency.queuesStopped);
+          return;
+        }
+        clearGovernancePause();
 
         if (Date.now() - lastReclaim > LEASE_RECLAIM_INTERVAL_MS) {
           lastReclaim = Date.now();
@@ -136,6 +182,13 @@ function startWorker(): void {
         }
       } finally {
         polling = false;
+        // Observed liveness: proof this process's poll loop actually ran.
+        // Written to globalThis — the same pattern as __agentosWorkerStarted —
+        // so the worker boot path gains no import turn, and instrumentation and
+        // the health reader cannot end up with two conflicting module copies.
+        // Read by /api/health/deep via worker-heartbeat.ts; never gates dispatch.
+        (globalThis as unknown as { __agentosWorkerHeartbeatAt?: number })
+          .__agentosWorkerHeartbeatAt = Date.now();
       }
     };
 
@@ -146,7 +199,15 @@ function startWorker(): void {
       try {
         // Same emergency gate as the AgentOS queue: no dialling during a stop.
         const emergency = await loadGovernanceState();
-        if (emergency.source === 'unavailable' || emergency.globalStop || emergency.queuesStopped) return;
+        if (emergency.source === 'unavailable' || emergency.globalStop || emergency.queuesStopped) {
+          // This used to return silently. A worker that no-ops forever with no
+          // log is indistinguishable from a healthy idle system — production ran
+          // with 2,004 seeded agents and zero executions behind exactly that
+          // blind spot. Log on transition only, never once per 3s poll.
+          logGovernancePause(emergency.source, emergency.globalStop, emergency.queuesStopped);
+          return;
+        }
+        clearGovernancePause();
 
         await db.jobQueue.upsert({
           where: { name: 'voice' },
