@@ -25,6 +25,9 @@ import {
   type QueueStats,
 } from '@/lib/job-queue';
 import { loadGovernanceState } from '@/lib/governance/emergency-state';
+import { getLastHeartbeatAt } from './worker-heartbeat';
+
+export { recordWorkerHeartbeat, __resetWorkerHeartbeatForTests } from './worker-heartbeat';
 
 /**
  * Queue the in-process worker drains. Must equal RUN_QUEUE in
@@ -65,37 +68,6 @@ export interface WorkerTelemetry {
   worker: WorkerState;
   queue: QueueHealth;
   detail: string;
-}
-
-/**
- * Last observed worker heartbeat.
- *
- * Deliberately process-local: it describes *this* process, which is what an
- * operator needs to know. A shared Redis key would answer "did any replica
- * ever run?" and would hide a dead replica behind a live neighbour. The deploy
- * topology is `instances: 1` fork mode, so per-process is also the complete
- * answer today.
- *
- * `instrumentation.node.ts` calls `recordWorkerHeartbeat()` from its poll loop;
- * nothing else should call it.
- */
-const workerHeartbeat = {
-  lastAt: null as number | null,
-};
-
-/**
- * Record that the worker completed a poll iteration.
- *
- * Called from the worker poll loop only. Intentionally cheap and synchronous —
- * this must never be able to slow down or fail dispatch.
- */
-export function recordWorkerHeartbeat(now: number = Date.now()): void {
-  workerHeartbeat.lastAt = now;
-}
-
-/** Test-only reset seam. */
-export function __resetWorkerHeartbeatForTests(): void {
-  workerHeartbeat.lastAt = null;
 }
 
 function classify(liveness: Omit<WorkerState, 'notes'>, notes: string[]): WorkerState {
@@ -143,7 +115,7 @@ export async function getWorkerState(now: number = Date.now()): Promise<WorkerSt
     );
   }
 
-  const lastAt = workerHeartbeat.lastAt;
+  const lastAt = getLastHeartbeatAt();
   const ageMs = lastAt === null ? null : Math.max(0, now - lastAt);
 
   if (lastAt === null) {

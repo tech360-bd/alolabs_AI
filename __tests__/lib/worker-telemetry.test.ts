@@ -196,3 +196,32 @@ describe('queue health', () => {
     expect(t.detail).toMatch(/queue stats unavailable/i);
   });
 });
+
+describe('heartbeat sharing across module instances', () => {
+  it('telemetry and the worker agree on liveness through globalThis', async () => {
+    // Regression guard for a real defect found in CI: the worker recorded its
+    // heartbeat through its own dynamically-imported copy of this module while
+    // /api/health/deep read a different copy, so liveness could read "never-seen"
+    // on a live worker. State now lives on globalThis, like __agentosWorkerStarted.
+    recordWorkerHeartbeat(5_000);
+    const viaTelemetry = await getWorkerState(5_000 + 10);
+
+    const { getLastHeartbeatAt } = await import('@/lib/agent-runtime/worker-heartbeat');
+    expect(getLastHeartbeatAt()).toBe(5_000);
+    expect(viaTelemetry.liveness).toBe('live');
+  });
+
+  it('a fresh module instance still sees the heartbeat', async () => {
+    recordWorkerHeartbeat(7_000);
+    vi.resetModules();
+    const fresh = await import('@/lib/agent-runtime/worker-heartbeat');
+    expect(fresh.getLastHeartbeatAt()).toBe(7_000);
+  });
+
+  it('reset really clears the shared slot', async () => {
+    recordWorkerHeartbeat(9_000);
+    __resetWorkerHeartbeatForTests();
+    const { getLastHeartbeatAt } = await import('@/lib/agent-runtime/worker-heartbeat');
+    expect(getLastHeartbeatAt()).toBeNull();
+  });
+});

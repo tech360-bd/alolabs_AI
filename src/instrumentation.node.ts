@@ -101,7 +101,7 @@ function startWorker(): void {
   // Lazy Node-only imports — this module is also bundled for the edge
   // runtime, where Prisma/node:crypto must never be loaded.
   void (async () => {
-    const [{ db }, { processQueue, reclaimExpiredLeases }, { RUN_QUEUE, executeRun, expireStaleApprovals }, { executeWorkflowRun }, { dispatchAgentOSJob }, { ensureRouterSynced }, { dispatchVoiceJob }, { executeLeadFollowupRun }, { loadGovernanceState }, { recordWorkerHeartbeat }] = await Promise.all([
+    const [{ db }, { processQueue, reclaimExpiredLeases }, { RUN_QUEUE, executeRun, expireStaleApprovals }, { executeWorkflowRun }, { dispatchAgentOSJob }, { ensureRouterSynced }, { dispatchVoiceJob }, { executeLeadFollowupRun }, { loadGovernanceState }] = await Promise.all([
       import('@/lib/db'),
       import('@/lib/job-queue'),
       import('@/lib/runs'),
@@ -111,7 +111,6 @@ function startWorker(): void {
       import('@/lib/voice/queue-worker'),
       import('@/lib/integrations/workflows/lead-followup'),
       import('@/lib/governance/emergency-state'),
-      import('@/lib/agent-runtime/worker-telemetry'),
     ]);
 
     await recoverStaleJobs(db, reclaimExpiredLeases);
@@ -184,8 +183,12 @@ function startWorker(): void {
       } finally {
         polling = false;
         // Observed liveness: proof this process's poll loop actually ran.
-        // Read by /api/health/deep; never used to gate dispatch.
-        recordWorkerHeartbeat();
+        // Written to globalThis — the same pattern as __agentosWorkerStarted —
+        // so the worker boot path gains no import turn, and instrumentation and
+        // the health reader cannot end up with two conflicting module copies.
+        // Read by /api/health/deep via worker-heartbeat.ts; never gates dispatch.
+        (globalThis as unknown as { __agentosWorkerHeartbeatAt?: number })
+          .__agentosWorkerHeartbeatAt = Date.now();
       }
     };
 
