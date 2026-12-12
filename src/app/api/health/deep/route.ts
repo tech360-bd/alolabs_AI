@@ -11,6 +11,7 @@ import { isQdrantConnected, getQdrantConfig, pingQdrant, getQdrantStats, listCol
 import { getAgentStateManager } from '@/lib/agent-runtime/state';
 import { getAgentScheduler } from '@/lib/agent-runtime/scheduler';
 import { getMemoryStore } from '@/lib/memory';
+import { getWorkerTelemetry, type WorkerTelemetry } from '@/lib/agent-runtime/worker-telemetry';
 
 const VERSION = '1.0.0';
 const DEEP_HEALTH_ROLES = new Set([
@@ -284,7 +285,7 @@ export const GET = withAuth(async (_request, _context, user) => {
   if (!user || !DEEP_HEALTH_ROLES.has(user.role)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
-  const [dbCheck, memoryCheck, aiRouterCheck, ragCheck, schedulerCheck, agentsCheck, errorCounts] =
+  const [dbCheck, memoryCheck, aiRouterCheck, ragCheck, schedulerCheck, agentsCheck, errorCounts, workerTelemetry] =
     await Promise.all([
       checkDatabase(),
       checkMemory(),
@@ -293,9 +294,24 @@ export const GET = withAuth(async (_request, _context, user) => {
       Promise.resolve(checkScheduler()),
       checkAgents(),
       getRecentErrorCounts(),
+      // Never throws: a diagnostics failure must not turn "worker is dead"
+      // into "health endpoint is down".
+      getWorkerTelemetry().catch((error): WorkerTelemetry => ({
+        status: 'degraded',
+        worker: {
+          liveness: 'never-seen',
+          lastHeartbeatAt: null,
+          ageMs: null,
+          blockedByGovernance: false,
+          governanceSource: 'unknown',
+          notes: [error instanceof Error ? error.message : String(error)],
+        },
+        queue: { name: 'agentos', stats: null, deadLetterCount: 0, error: 'telemetry failed' },
+        detail: 'worker telemetry could not be collected',
+      })),
     ]);
 
-  const checks = [dbCheck, memoryCheck, aiRouterCheck, ragCheck, schedulerCheck, agentsCheck];
+  const checks = [dbCheck, memoryCheck, aiRouterCheck, ragCheck, schedulerCheck, agentsCheck, workerTelemetry];
   const overallStatus = computeOverallStatus(checks);
 
   // Memory usage
@@ -324,6 +340,28 @@ export const GET = withAuth(async (_request, _context, user) => {
         total: agentsCheck.total,
         detail: agentsCheck.detail,
         topUnhealthy: agentsCheck.topUnhealthy,
+      },
+      // Does anything actually EXECUTE? `agents.active` is a count of rows whose
+      // status column defaults to "active" — it is not evidence of a running
+      // worker. These two fields are.
+      worker: {
+        status: workerTelemetry.status,
+        liveness: workerTelemetry.worker.liveness,
+        lastHeartbeatAt: workerTelemetry.worker.lastHeartbeatAt,
+        heartbeatAgeMs: workerTelemetry.worker.ageMs,
+        blockedByGovernance: workerTelemetry.worker.blockedByGovernance,
+        governanceSource: workerTelemetry.worker.governanceSource,
+        notes: workerTelemetry.worker.notes,
+        queue: {
+          name: workerTelemetry.queue.name,
+          pending: workerTelemetry.queue.stats?.pending ?? null,
+          processing: workerTelemetry.queue.stats?.processing ?? null,
+          failed: workerTelemetry.queue.stats?.failed ?? null,
+          completed: workerTelemetry.queue.stats?.completed ?? null,
+          deadLetter: workerTelemetry.queue.deadLetterCount,
+          error: workerTelemetry.queue.error ?? null,
+        },
+        detail: workerTelemetry.detail,
       },
     },
     recentErrors: errorCounts,
