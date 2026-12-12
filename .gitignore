@@ -138,3 +138,4 @@ venv/
 # Report written by scripts/ci-bun-audit.sh when it is run locally. CI uploads
 # it as the `dependency-audit` artifact; it is never source.
 /audit-results.txt
+services/engineering-worker/.aider-venv/
