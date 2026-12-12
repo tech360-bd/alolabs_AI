@@ -96,6 +96,8 @@ async function main(): Promise<void> {
   let aliasResolvable = new Map<string, { ok: boolean; reason?: string }>();
   try {
     const router = await ensureRouterSynced({ force: true });
+    await router.refreshEmergencyState();
+    await router.getReadyProviderSummaries();
     providerSummaries = router.getProviderSummaries() as typeof providerSummaries;
 
     for (const alias of ['fast', 'balanced', 'reasoning', 'coding', 'vision']) {
